@@ -80,27 +80,55 @@ async function autoPlan(lat, lon, opts = {}) {
     const open = tot ? wc / tot : 0;
     const [bx, by] = dir(center + 180); let bw = 0; for (let mm = 8; mm < 36; mm += 3) if (isw(qx + bx * mm / mpp, qy + by * mm / mpp)) { bw = 1; break; }
     const sc = 0.45 * Math.min(1, arc / 150) + 0.35 * open + (harbor ? 0.2 : 0.05) * bw - 0.3 * d / r;
-    if (!best || sc > best.sc) best = { sc, qx, qy, arc, center, open, bw };
+    if (!best || sc > best.sc) best = { sc, qx, qy, arc, center, open, bw, bs };
   }
   if (!best) return null;
   const { qx, qy, arc, center } = best;
   let [sx, sy] = dir(center), spx = qx - sx * 6 / mpp, spy = qy - sy * 6 / mpp;
   if (m[Math.round(spy) * W + Math.round(spx)]) { spx = qx; spy = qy; }
-  const zones = [];
-  for (const [k, off, dd0] of [['A', 0, 65], ['B', .32, 55], ['C', -.32, 55]]) {
-    let got = null;
-    for (const dd of [dd0, dd0 - 10, dd0 - 20, dd0 + 15, 40, 30]) {
-      for (const j of [0, 6, -6, 12, -12, 20, -20]) {
-        const b = center + off * arc + j, [ux, uy] = dir(b), tx = qx + ux * dd / mpp, ty = qy + uy * dd / mpp;
-        if (!isw(tx, ty, 8)) continue; let ok = true; for (let mm = 10; mm < dd; mm += 5) if (!isw(qx + ux * mm / mpp, qy + uy * mm / mpp)) { ok = false; break; }
-        if (ok) { got = [tx, ty]; break; }
-      }
-      if (got) break;
+  // ---- 地形特徵：用水色深淺與紋理推估「深淺交界、礁沙交界、港口水道、深水區」 ----
+  const lum = (ax, ay) => { let t = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = Math.round(ax) + dx, yy = Math.round(ay) + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H || !m[yy * W + xx]) continue; const i = (yy * W + xx) * 4; t += px[i] + px[i + 1] + px[i + 2]; c++; } return c ? t / c : null; };
+  const tex = (ax, ay) => { const v = []; for (let dy = -3; dy <= 3; dy += 1.5) for (let dx = -3; dx <= 3; dx += 1.5) { const l = lum(ax + dx / mpp, ay + dy / mpp); if (l != null) v.push(l); } if (v.length < 5) return 0; const mu = v.reduce((a, b) => a + b) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0) / v.length); };
+  const los = (tx, ty) => { const L = Math.hypot(tx - qx, ty - qy) * mpp; for (let mm = 8; mm < L; mm += 4) { const f = mm / L; if (!isw(qx + (tx - qx) * f, qy + (ty - qy) * f)) return false; } return true; };
+  const pts = [], lums = [];
+  const a0 = center - arc / 2 + 4, a1 = center + arc / 2 - 4;
+  for (let b = a0; b <= a1; b += 4) {
+    const [ux, uy] = dir(b), prof = [];
+    for (let d = 10; d <= 110; d += 3) { const tx = qx + ux * d / mpp, ty = qy + uy * d / mpp; if (!isw(tx, ty)) break; const l = lum(tx, ty); prof.push({ d, tx, ty, l, tv: tex(tx, ty), edge: dL[Math.round(ty) * W + Math.round(tx)] * mpp }); if (l != null) lums.push(l); }
+    for (let i = 0; i + 4 < prof.length; i++) {
+      const p0 = prof[i], p1 = prof[i + 4], mid = prof[i + 2];
+      if (mid.edge < 6 || mid.d < 30) continue;
+      const drop = p0.l - p1.l; if (drop > 28) pts.push({ ...mid, t: '深淺交界', s: drop / 60, b });
+      const dt = Math.abs(p0.tv - p1.tv); if (dt > 14 && Math.max(p0.tv, p1.tv) > 20) pts.push({ ...mid, t: '礁沙交界', s: dt / 30, b });
     }
-    if (got) { const [la, lo] = toLL(x0 + got[0] / 256, y0 + got[1] / 256); zones.push({ k, lat: +la.toFixed(6), lon: +lo.toFixed(6) }); }
   }
+  // 港口水道：兩側都有陸地（45 m 內）的狹窄水道
+  for (let dy = -110; dy <= 110; dy += 4) for (let dx = -110; dx <= 110; dx += 4) {
+    const d = Math.hypot(dx, dy); if (d < 32 || d > 110) continue;
+    const tx = qx + dx / mpp, ty = qy + dy / mpp; if (!isw(tx, ty, 6)) continue;
+    let ch = false; for (let b = 0; b < 180 && !ch; b += 15) { const [ux, uy] = dir(b); let l1 = false, l2 = false; for (let mm = 4; mm <= 45; mm += 3) { if (!l1 && !isw(tx + ux * mm / mpp, ty + uy * mm / mpp)) l1 = true; if (!l2 && !isw(tx - ux * mm / mpp, ty - uy * mm / mpp)) l2 = true; } ch = l1 && l2; }
+    if (ch && los(tx, ty)) pts.push({ t: '港口水道', s: 1.2 - d / 200, tx, ty, d, b: (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360, l: lum(tx, ty) });
+  }
+  lums.sort((a, b) => a - b);
+  const dark = lums[Math.floor(lums.length * .1)] || 0, bright = lums[Math.floor(lums.length * .9)] || 1;
+  // 深水區：主方向 60–90 m 最暗處
+  let deep = null; for (let b = a0; b <= a1; b += 4) { const [ux, uy] = dir(b); for (const d of [60, 75, 90]) { const tx = qx + ux * d / mpp, ty = qy + uy * d / mpp; if (!isw(tx, ty, 8) || !los(tx, ty)) continue; const l = lum(tx, ty); if (l != null && (!deep || l < deep.l)) deep = { t: '深水區', s: .5, tx, ty, d, b, l }; } }
+  if (deep) pts.push(deep);
+  if (!pts.some(p => p.t !== '深水區')) for (const [off, d] of [[0, 65], [.3, 55], [-.3, 55]]) { const b = center + off * arc, [ux, uy] = dir(b), tx = qx + ux * d / mpp, ty = qy + uy * d / mpp; if (isw(tx, ty, 8) && los(tx, ty)) pts.push({ t: '開闊水面', s: .3, tx, ty, d, b, l: lum(tx, ty) }); }
+  const pri = { '港口水道': 3, '深淺交界': 2, '礁沙交界': 2, '深水區': 1, '開闊水面': 0 };
+  pts.sort((p, q) => (pri[q.t] + Math.min(1.5, q.s)) - (pri[p.t] + Math.min(1.5, p.s)));
+  const zones = [], used = {};
+  for (const p of pts) {
+    if (zones.length >= 3) break;
+    if ((used[p.t] || 0) >= (p.t === '開闊水面' ? 3 : 1)) continue;
+    if (zones.some(z => Math.hypot(z.tx - p.tx, z.ty - p.ty) * mpp < 32)) continue;
+    if (!isw(p.tx, p.ty, 5) || !los(p.tx, p.ty)) continue;
+    used[p.t] = (used[p.t] || 0) + 1; zones.push(p);
+  }
+  const harb = opts.type === '漁港';
+  const out = zones.map((p, i) => { const [la, lo] = toLL(x0 + p.tx / 256, y0 + p.ty / 256), rel = p.l == null ? .4 : (p.l - dark) / Math.max(1, bright - dark); return { k: 'ABC'[i], t: p.t === '港口水道' && !harb ? '礁間水道' : p.t, depth: rel > .6 ? '淺' : rel > .25 ? '中' : '深', dist: Math.round(p.d), brg: Math.round((p.b + 360) % 360), lat: +la.toFixed(6), lon: +lo.toFixed(6) }; });
   const [sla, slo] = toLL(x0 + spx / 256, y0 + spy / 256);
-  return { auto: true, confirmed: false, facing: Math.round(center) % 360, arc, stand: { lat: +sla.toFixed(6), lon: +slo.toFixed(6) }, zones, danger: [] };
+  return { auto: true, confirmed: false, facing: Math.round(center) % 360, arc, stand: { lat: +sla.toFixed(6), lon: +slo.toFixed(6) }, zones: out, danger: [] };
 }
 window.Geo = { autoPlan };
 })();
