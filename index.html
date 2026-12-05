@@ -7,8 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="木蝦攻略">
-<meta name="theme-color" content="#f2f4f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf6ef">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -17,75 +16,54 @@
 </head>
 <body>
 <main>
-<div id="boot" class="card small">載入中…</div>
+<div id="boot" class="card soft">載入中…</div>
 
-<section class="view" id="v-tonight">
-  <div class="head"><h1>今晚</h1><button class="btn pill" id="refresh">更新</button></div>
-  <div class="card filters">
-    <label>日期<input id="date" type="date" class="inp"></label>
-    <label>開始<select id="start" class="inp">
-      <option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="4">04:00</option><option value="5">05:00</option></select></label>
-    <label>時數<select id="hours" class="inp"><option value="3">3 小時</option><option value="5">5 小時</option><option value="7">7 小時</option><option value="10">10 小時</option><option value="12">12 小時</option></select></label>
-    <label>海域<select id="area" class="inp"></select></label>
-  </div>
-  <div id="hero"></div>
-  <h2>釣場排名</h2>
-  <div id="rank"></div>
-  <p class="small" id="fcInfo"></p>
-  <p class="small">分數是規則判斷的相對比較，不是中魚機率。安全不及格直接淘汰；出門前仍請查氣象署特報，到場先觀察浪況。</p>
+<!-- 今天 -->
+<section class="view" id="v-today">
+  <div class="top"><div><div class="hello" id="hello"></div><h1>去哪釣？</h1></div><button class="round" id="refresh" aria-label="更新預報">↻</button></div>
+  <div class="chips" id="dayChips"></div>
+  <div class="chips" id="timeChips"></div>
+  <div id="answer"></div>
+  <div id="others"></div>
+  <p class="foot" id="fcInfo"></p>
 </section>
 
-<section class="view" id="v-sea">
-  <h1>海況</h1>
-  <select id="seaSpot" class="inp"></select>
-  <div id="seaBody"></div>
-</section>
-
+<!-- 記錄 -->
 <section class="view" id="v-log">
-  <h1>紀錄</h1>
-  <div id="logTop"></div>
-  <h2>我的統計</h2>
-  <div class="card" id="stats"></div>
-  <h2>歷史</h2>
-  <div id="logList"></div>
+  <div id="logBody"></div>
 </section>
 
-<section class="view" id="v-lib">
-  <h1>資料庫</h1>
-  <h2>釣場 <small class="small">開關決定是否參與排名</small></h2>
-  <div id="spotList"></div>
-  <button class="btn g" id="addSpot">新增釣場</button>
-  <h2>木蝦</h2>
-  <div id="egiList"></div>
-  <button class="btn g" id="addEgi">新增木蝦</button>
-</section>
-
-<section class="view" id="v-set">
-  <h1>設定</h1>
-  <div class="card"><div class="lbl">氣象署開放資料金鑰</div>
-    <input id="cwaKey" class="inp" type="password" autocomplete="off" placeholder="CWA-XXXXXXXX…">
-    <button class="btn" id="saveKey">儲存並更新</button>
-    <p class="small">用於抓取官方潮汐預報。金鑰只存在這支手機，不會上傳。沒有金鑰時，潮汐改用模式推估。申請：<a href="https://opendata.cwa.gov.tw/">氣象資料開放平臺</a>。</p></div>
-  <div class="card"><div class="lbl">備份與還原</div>
-    <p class="small" id="dataInfo"></p>
-    <button class="btn" id="expJson">完整備份（存到檔案或 iCloud）</button>
-    <button class="btn g" id="expCsv">匯出釣獲表（CSV）</button>
-    <label class="btn g">從備份還原<input id="impFile" type="file" accept="application/json,.json" hidden></label>
-    <p class="small">資料只存在這支 iPhone 的 Safari。請用「加入主畫面」開啟，並每週備份一次。還原會覆蓋目前資料。</p></div>
-  <div class="card small">資料來源：Open-Meteo（天氣、海洋模式）、氣象署開放資料（潮汐）、SunCalc（月相）。浪與水溫是外海網格，近岸以現場為準。</div>
+<!-- 我的 -->
+<section class="view" id="v-me">
+  <h1>我的</h1>
+  <div id="meStats"></div>
+  <div id="meInsight"></div>
+  <h2>出釣紀錄</h2>
+  <div id="meHist"></div>
+  <h2>設定</h2>
+  <div class="list">
+    <button class="li" data-open="spots"><span class="dotc mint"></span>釣場管理<i>›</i></button>
+    <button class="li" data-open="egis"><span class="dotc peach"></span>木蝦管理<i>›</i></button>
+    <button class="li" data-open="key"><span class="dotc sky"></span>氣象署潮汐金鑰<i>›</i></button>
+    <button class="li" data-open="backup"><span class="dotc lav"></span>備份與還原<i>›</i></button>
+  </div>
+  <p class="foot">資料只存在這支 iPhone。分數是規則判斷的相對比較，不是中魚機率；出門前仍請查氣象署特報，到場先觀察浪況。</p>
 </section>
 </main>
 
-<nav class="tab"><div>
-  <a href="#tonight" data-k="tonight"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>今晚</a>
-  <a href="#sea" data-k="sea"><svg viewBox="0 0 24 24"><path d="M2 15c3 0 3-2 5-2s2 2 5 2 3-2 5-2 2 2 5 2M2 20c3 0 3-2 5-2s2 2 5 2 3-2 5-2 2 2 5 2M7 9c2-4 8-5 11-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>海況</a>
-  <a href="#log" data-k="log"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M12 7v10M7 12h10" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round"/></svg>紀錄</a>
-  <a href="#lib" data-k="lib"><svg viewBox="0 0 24 24"><path d="M4 14c3-5 9-8 15-8l-2 3 3 1c-4 4-9 7-14 6z" fill="currentColor"/><path d="M4 14l-2 3M5 16l-1 4" stroke="currentColor" stroke-width="2"/></svg>資料庫</a>
-  <a href="#set" data-k="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>設定</a>
-</div></nav>
-<div id="toast" role="status"></div>
+<nav class="tab">
+  <a href="#today" data-k="today"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fffdf9"/></svg>今天</a>
+  <a href="#log" data-k="log" class="mid"><span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>記錄</a>
+  <a href="#me" data-k="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c1-4.5 4.5-7 8-7s7 2.5 8 7z" fill="currentColor"/></svg>我的</a>
+</nav>
+
+<div id="sheetBg"></div>
+<div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+<div id="toast" role="status"><span id="toastMsg"></span><button id="toastAct"></button></div>
+
 <script src="vendor/suncalc.js"></script>
 <script src="js/data.js"></script>
-<script src="js/app.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ui.js"></script>
 </body>
 </html>

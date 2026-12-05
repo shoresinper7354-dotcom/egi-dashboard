@@ -1,6 +1,6 @@
 // 離線快取：App 本體先用快取；天氣 API 一律走網路（失敗時 App 會改用 IndexedDB 中的上次預報）。
-const CACHE = 'egi-v1';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/data.js', 'vendor/suncalc.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'egi-v2';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/ui.js', 'js/data.js', 'vendor/suncalc.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
