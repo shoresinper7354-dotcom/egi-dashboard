@@ -224,3 +224,51 @@ body.mapMode{overflow:hidden}
 body.noscroll nav.tab{display:none}
 .mPin span{transform:rotate(45deg)}
 body.mapMode #toast{bottom:auto;top:calc(env(safe-area-inset-top) + 76px)}
+/* v4：釣場切換、野場、遊戲化 */
+.wTag{font-style:normal;font-size:11px;font-weight:800;background:var(--peach);color:var(--peachD);border-radius:8px;padding:2px 7px;margin-left:6px;vertical-align:2px}
+.list.rank .li{min-height:64px}
+.strip{display:flex;gap:8px;overflow-x:auto;padding:12px 18px 4px;scrollbar-width:none;position:sticky;top:0;z-index:5;background:var(--bg)}
+.strip::-webkit-scrollbar{display:none}
+.sChip{flex:none;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:6px 14px 6px 6px;min-height:44px;background:var(--card);box-shadow:var(--shadow);font-weight:800;font-size:14px;white-space:nowrap}
+.sChip i{font-style:normal;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:900}
+.sChip.on{background:var(--ink);color:var(--bg)}.sChip.on i{color:var(--ink)}
+.fab.pPrev,.fab.pNext{position:absolute;top:50%;transform:translateY(-50%);z-index:500;font-size:30px;font-weight:700;line-height:1;width:44px;height:64px;border-radius:16px;opacity:.92}
+.fab.pPrev{left:10px}.fab.pNext{right:10px}
+.mDot{width:18px;height:18px;border-radius:50%;background:#cfc6bd;border:3px solid #fffdf9;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+#mapAdd.on{background:var(--ink);color:var(--bg)}
+.lvCard{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,var(--lav),var(--pink));border-radius:24px;padding:16px;margin:6px 0 14px;box-shadow:var(--shadow)}
+.lvBadge{flex:none;width:64px;height:64px;border-radius:20px;background:#fffdf9;display:grid;place-items:center;font-weight:900;font-size:18px;color:var(--lavD)}
+.lvInfo{flex:1}.lvInfo b{font-size:19px;font-weight:900}.lvInfo span{font-size:12px;color:#6d6280;font-weight:700}
+.xpBar{height:12px;border-radius:99px;background:rgba(255,253,249,.7);overflow:hidden;margin:6px 0 4px}.xpBar i{display:block;height:100%;border-radius:99px;background:var(--lavD);transition:width .6s}
+.quests{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:4px 0 14px}
+.quests span{background:var(--card);box-shadow:var(--shadow);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:800;color:var(--mute)}
+.quests span.done{background:var(--mint);color:var(--mintD)}
+.num.rarN{background:var(--sky)}.num.rarR{background:var(--mint)}.num.rarSR{background:var(--lav)}.num.rarSSR{background:linear-gradient(135deg,var(--lemon),var(--peach))}
+.badges{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.bdg{background:var(--card);border-radius:18px;padding:12px 8px;text-align:center;box-shadow:var(--shadow);opacity:.55}
+.bdg.got{opacity:1;background:linear-gradient(160deg,#fffdf9,var(--lemon))}
+.bdg span{font-size:26px;display:block}.bdg b{display:block;font-size:13px;font-weight:900;margin-top:2px}.bdg small{display:block;font-size:11px;color:var(--mute);line-height:1.3;margin-top:2px}
+.dex{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dx{border-radius:18px;padding:12px 14px;box-shadow:var(--shadow)}.dx.none{background:var(--card);color:var(--mute)}
+.dx b{display:block;font-size:17px;font-weight:900}.dx span{font-size:12px;font-weight:700;opacity:.8}
+.reveal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;overflow:hidden;opacity:0;transition:opacity .25s;background:radial-gradient(circle at 50% 42%,#fffdf9 0,var(--sky) 70%)}
+.reveal.on{opacity:1}
+.reveal.rR{background:radial-gradient(circle at 50% 42%,#fffdf9 0,var(--mint) 70%)}
+.reveal.rSR{background:radial-gradient(circle at 50% 42%,#fffdf9 0,var(--lav) 70%)}
+.reveal.rSSR{background:radial-gradient(circle at 50% 42%,#fffdf9 0,var(--lemon) 55%,var(--peach) 100%)}
+.rays{position:absolute;left:50%;top:42%;width:900px;height:900px;margin:-450px 0 0 -450px;background:repeating-conic-gradient(rgba(255,253,249,.55) 0 8deg,transparent 8deg 20deg);animation:spin 14s linear infinite;border-radius:50%}
+@keyframes spin{to{transform:rotate(360deg)}}
+.rvIn{position:relative;text-align:center;padding:24px;transform:scale(.6);transition:transform .45s cubic-bezier(.2,1.6,.4,1)}
+.reveal.on .rvIn{transform:scale(1)}
+.rvRar{display:inline-block;font-size:44px;font-weight:900;letter-spacing:.04em;background:var(--ink);color:#fffdf9;border-radius:18px;padding:2px 20px;margin-bottom:6px}
+.rSSR .rvRar{background:linear-gradient(135deg,#c79a00,#bf6430)}
+.rvT{font-size:30px;font-weight:900;margin-top:4px}.rvS{font-size:17px;font-weight:800;color:var(--mute)}
+.rvXP{display:inline-block;margin-top:14px;font-size:26px;font-weight:900;color:var(--lavD);animation:pop .6s .3s both}
+@keyframes pop{from{transform:scale(0)}60%{transform:scale(1.25)}to{transform:scale(1)}}
+.rvLv{margin-top:10px;font-size:20px;font-weight:900;background:#fffdf9;border-radius:16px;padding:8px 14px}
+.rvBadge{margin-top:8px;font-size:16px;font-weight:800;background:rgba(255,253,249,.85);border-radius:14px;padding:6px 12px}
+.rvTap{margin-top:22px;font-size:14px;color:var(--mute);font-weight:700}
+.conf{position:absolute;top:-20px;width:10px;height:16px;border-radius:3px;animation:fall 2.4s ease-in forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@media(prefers-reduced-motion:reduce){.rays,.conf{animation:none}}
+.verdict.sm{font-size:34px}

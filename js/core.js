@@ -44,6 +44,22 @@ async function load() {
     await DB.set('seeded', 1);
     S.spots = await DB.all('spots'); S.egis = await DB.all('egis');
   }
+  // 資料版本升級：修正預設釣場座標、加入野場與自動攻略區；使用者自己調整過的攻略區保留
+  const ver = (await DB.get('dataVer')) || 1;
+  if (ver < EGI_DEFAULTS.version) {
+    for (const d of EGI_DEFAULTS.spots) {
+      const o = S.spots.find(s => s.id === d.id);
+      if (!o) { await DB.put('spots', { ...d, enabled: true }); continue; }
+      const keepPlan = o.plan && o.plan.confirmed;
+      Object.assign(o, { name: d.name, area: d.area, type: d.type, wild: d.wild, note: d.note, cwa: d.cwa || o.cwa });
+      if (!keepPlan) Object.assign(o, { lat: d.lat, lon: d.lon, facing: d.facing, plan: d.plan });
+      await DB.put('spots', o);
+    }
+    await DB.set('dataVer', EGI_DEFAULTS.version);
+    S.spots = await DB.all('spots');
+  }
+  const ord = EGI_DEFAULTS.spots.map(s => s.id);
+  S.spots.sort((a, b) => (ord.indexOf(a.id) + 1 || 999) - (ord.indexOf(b.id) + 1 || 999));
   S.sessions = await DB.all('sessions');
   S.catches = await DB.all('catches');
   S.opts = Object.assign({ date: ymd(new Date()), start: 17, hours: 10, area: '全部', cwaKey: '' }, await DB.get('opts') || {});

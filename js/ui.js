@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+const Geo = window.Geo;
 const { winStart, sig, $, esc, pad, ymd, hm, uid, dirName, DB, S, load, saveOpts, addDays, fetchForecast, hoursOf, windowIdx, tideExtremes, tideAt, moonInfo, summarize, score, exportData, importData } = window.Core;
 const MAC = ['mint', 'sky', 'lav', 'peach', 'lemon', 'pink'];
 const gmap = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.lat + ',' + s.lon);
@@ -109,10 +110,10 @@ function rToday() {
   const dLabel = new Date(st).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' });
   $('hero').innerHTML = `${heroSvg(il.fraction, il.phase < .5, night)}
   <div class="heroTxt"><div class="eyebrow">${esc(dLabel)}・${esc(ct[0])}</div>
-  <div class="verdict">${!S.fc ? '更新中…' : b ? gradeTxt(b.r.total) : '今天休息'}</div>
+  <div class="verdict${!S.fc && S.fcErr ? ' sm' : ''}">${!S.fc ? (S.fcErr ? '抓不到預報' : '更新中…') : b ? gradeTxt(b.r.total) : '今天休息'}</div>
   <div class="heroSub">${b ? '首選 ' + esc(b.s.name) : S.fc ? '所有釣場都沒通過安全門檻' : ''}</div></div>
   ${b ? `<div class="heroRing">${ring(b.r.total)}<span>出釣指數</span></div>` : ''}`;
-  if (!S.fc) { $('todayBody').innerHTML = ''; return; }
+  if (!S.fc) { $('todayBody').innerHTML = S.fcErr ? `<div class="card soft">天氣預報服務暫時沒有回應（可能是網路或服務忙碌）。稍後按右上角 ↻ 再試一次；地圖與釣場攻略仍可使用。</div>` : ''; return; }
   if (!b) { $('todayBody').innerHTML = badList(bad); return; }
   const c = b.r.c, hs = hourly(b.s), g = golden(hs);
   const tide = tideExtremes(b.s), exs = tide.ex.filter(e => e.t >= st - 2 * 3600e3 && e.t <= st + (S.opts.hours + 2) * 3600e3);
@@ -130,10 +131,17 @@ function rToday() {
     <div class="w"><div class="wH">${ic('moon', 16)} 月光</div><svg viewBox="0 0 60 60" width="58" height="58" class="moonD"><circle cx="30" cy="30" r="24" fill="#8f86c9" opacity=".35"/><path d="${moonPath(30, 30, 24, Math.max(.02, il.fraction), il.phase < .5)}" fill="#f8e8a8"/></svg><div class="wBig sm">${Math.round(il.fraction * 100)}<small>%</small></div><div class="wF">月出 ${mt.rise ? hm(mt.rise) : (mt2.rise ? hm(mt2.rise) + '（隔日）' : '—')}・月落 ${mt.set ? hm(mt.set) : '—'}</div></div>
     <div class="w"><div class="wH">${ic('temp', 16)} 水溫・天氣</div><div class="wBig">${c.sst != null ? c.sst.toFixed(1) : '—'}<small>°C</small></div><div class="wF">氣溫 ${Math.round(c.temp[0])}–${Math.round(c.temp[1])} °C<br>${ic('rain', 13)} 降雨 ${c.pop ?? '—'}%</div></div>
   </div>
-  ${ok.length > 1 ? `<div class="secH"><h2>其他選擇</h2><a href="#map">看地圖 ›</a></div><div class="cards">${ok.slice(1).map(x => `<button class="sc" data-page="${x.s.id}"><div class="scImg" style="${thumb(x.s)}"><span class="scScore ${grade(x.r.total)}">${x.r.total}</span></div><div class="scName">${esc(x.s.name)}</div><div class="scWhy">${esc(reason(x))}</div></button>`).join('')}</div>` : ''}
-  ${badList(bad)}
+  ${rankBlock(list)}
   <p class="foot">預報更新於 ${new Date(S.fc.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}・浪與水溫為外海模式值・指數為相對比較，不是中魚機率。出門前請再查氣象署特報。</p>`;
   requestAnimationFrame(() => drawTide($('tideSvg'), b.s));
+}
+const AREAS = ['全部', '北海岸', '基隆', '東北角', '宜蘭北'];
+function rankBlock(list) {
+  const a = S.opts.area && AREAS.includes(S.opts.area) ? S.opts.area : '全部';
+  const L2 = list.filter(x => a === '全部' || x.s.area === a);
+  return `<div class="secH"><h2>全部釣場排行</h2><a href="#map">看地圖 ›</a></div>
+  <div class="chips">${AREAS.map(x => `<button class="chip ${x === a ? 'on' : ''}" data-area="${x}">${x}</button>`).join('')}</div>
+  <div class="list rank">${L2.map((x, i) => `<button class="li" data-page="${x.s.id}"><span class="num ${x.r.gate ? 'pink' : grade(x.r.total)}">${x.r.gate ? '✕' : x.r.total}</span><span class="nm">${esc(x.s.name)}${x.s.wild ? '<em class="wTag">野場</em>' : ''}<small>${esc(x.r.gate ? x.r.reasons[0] || '' : reason(x))}</small></span><i>›</i></button>`).join('') || '<div class="li soft">這區沒有啟用的釣場</div>'}</div>`;
 }
 const badList = bad => bad.length ? `<div class="secH"><h2>今天不建議</h2></div><div class="list">${bad.map(x => `<button class="li" data-page="${x.s.id}"><span class="num pink">✕</span><span class="nm">${esc(x.s.name)}<small>${esc(x.r.reasons[0] || '')}</small></span><i>›</i></button>`).join('')}</div>` : '';
 function goldWhy(hs, g) {
@@ -175,30 +183,52 @@ function rMap() {
   if (!bigMap) {
     bigMap = L.map('bigMap', { zoomControl: false, attributionControl: true }).setView([25.12, 121.72], 10);
     bigLayer = tileLayer(bigSat).addTo(bigMap); mapPins = L.layerGroup().addTo(bigMap);
+    bigMap.on('contextmenu', e => addHere(e.latlng));
+    bigMap.on('click', e => { if (addMode) { addMode = false; $('mapAdd').classList.remove('on'); addHere(e.latlng); } });
   }
   setTimeout(() => bigMap.invalidateSize(), 50);
   mapPins.clearLayers();
   const list = S.fc ? ranked() : S.spots.filter(s => s.enabled).map(s => ({ s, r: null }));
+  for (const s of S.spots.filter(s => !s.enabled)) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="mDot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).on('click', () => mapCard(s, null)).addTo(mapPins);
   for (const { s, r } of list) {
     const m = L.marker([s.lat, s.lon], { icon: pinIcon(r ? r.total : 0, r && r.gate) }).addTo(mapPins);
     m.on('click', () => mapCard(s, r));
   }
-  if (list[0]) mapCard(list[0].s, list[0].r);
+  if (list[0] && !$('mapCard').classList.contains('on')) mapCard(list[0].s, list[0].r);
+}
+let addMode = false;
+function addHere(ll) {
+  openSheet(`<div class="sh">在這裡新增釣點？</div><p class="soft" style="margin-top:0">${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}。新增後會讀衛星影像，自動找岸邊站位與水面上的攻略區。</p>
+  <input class="inp" id="newName" placeholder="名稱，例：外木山 左側礁岬" maxlength="30">
+  <div class="grid3" data-f="ntype"><button class="opt on" data-v="磯場">野場礁岸</button><button class="opt" data-v="漁港">漁港堤防</button><button class="opt" data-v="沙灘">沙灘</button></div>
+  <button class="btn" id="newOk" data-lat="${ll.lat}" data-lon="${ll.lng}">新增並自動規劃</button><button class="btn ghost" data-close>取消</button>`);
+  F.ntype = '磯場';
+}
+function nearestArea(lat, lon) { let b = null; for (const s of EGI_DEFAULTS.spots) { const d = (s.lat - lat) ** 2 + (s.lon - lon) ** 2; if (!b || d < b.d) b = { d, a: s.area, cwa: s.cwa }; } return b || { a: '自訂', cwa: '' }; }
+async function createSpot(lat, lon, name, type, extra = {}) {
+  const na = nearestArea(lat, lon);
+  const s = { id: uid(), name: name || '我的野點', area: na.a, lat, lon, facing: 0, type: type === '漁港' ? '漁港' : '磯場', wild: type !== '漁港', maxHs: type === '漁港' ? 1.1 : 0.8, maxGust: type === '漁港' ? 12 : 10, access: 3, cwa: na.cwa, note: '', enabled: true, ...extra };
+  await DB.put('spots', s); S.spots.push(s); return s;
 }
 function mapCard(s, r) {
   const c = r && r.c;
   $('mapCard').innerHTML = `<div class="mcImg" style="${thumb(s)}"></div><div class="mcInfo"><div class="mcName">${esc(s.name)}</div><div class="mcSub">${r ? (r.gate ? '今天不建議' : `${r.total} 分・${gradeTxt(r.total)}`) : esc(s.area)}${c ? `・${arrow((c.wd ?? 0) + 180, 12)} ${dirName(c.wd)}風 ${c.ws.toFixed(0)} m/s` : ''}</div>
-  <div class="row2 tight"><button class="btn sm" data-page="${s.id}">攻略</button><a class="btn sm light" href="${gmap(s)}">導航</a></div></div>`;
+  ${s.enabled ? `<div class="row2 tight"><button class="btn sm" data-page="${s.id}">攻略</button><a class="btn sm light" href="${gmap(s)}">導航</a></div>` : `<div class="row2 tight"><button class="btn sm mint" data-enable="${s.id}">加入我的釣場</button><a class="btn sm light" href="${gmap(s)}">導航</a></div>`}</div>`;
   $('mapCard').classList.add('on');
 }
 
 /* ---------- 釣場攻略頁 ---------- */
 const mOff = (lat, lon, deg, m) => [lat + m * Math.cos(deg * Math.PI / 180) / 111320, lon + m * Math.sin(deg * Math.PI / 180) / (111320 * Math.cos(lat * Math.PI / 180))];
-function plan(s) {
-  if (s.plan) return s.plan;
-  const z = (k, d, m) => { const p = mOff(s.lat, s.lon, s.facing + d, m); return { k, lat: p[0], lon: p[1] }; };
-  return { confirmed: false, stand: { lat: s.lat, lon: s.lon }, zones: [z('A', 0, 70), z('B', 40, 85), z('C', -40, 85)], danger: [] };
+function plan(s) { return s.plan || { confirmed: false, pending: true, stand: { lat: s.lat, lon: s.lon }, zones: [], danger: [] }; }
+async function autoFor(s, r) {
+  const st = s.plan && s.plan.stand ? s.plan.stand : { lat: s.lat, lon: s.lon };
+  const pl = await Geo.autoPlan(st.lat, st.lon, { r: r || 250, type: s.type });
+  if (!pl) return false;
+  s.plan = { auto: true, confirmed: false, stand: pl.stand, zones: pl.zones, danger: (s.plan && s.plan.danger) || [] };
+  s.facing = pl.facing; s.lat = pl.stand.lat; s.lon = pl.stand.lon;
+  await DB.put('spots', s); return true;
 }
+function stripList() { const r = S.fc ? ranked() : S.spots.filter(s => s.enabled).map(s => ({ s, r: null })); return r; }
 const ZONE_TIP = {
   A: ['正前方主攻區', '先扇形拋 5 投，沉到底再抽，找礁沙交界'],
   B: ['右側流緣', '潮水開始流動後往上游斜拋，讓木蝦順流進入'],
@@ -210,14 +240,17 @@ function openPage(id) {
   pSpot = s; pEdit = null;
   const r = S.fc ? score(s) : null, c = r && r.c, hs = r ? hourly(s) : [], g = golden(hs), pl = plan(s);
   const parts = [['安全', 30, 'mint'], ['海況', 25, 'sky'], ['中魚', 25, 'pink'], ['操作', 15, 'peach'], ['交通', 5, 'lav']];
+  const sl = stripList(), si = sl.findIndex(x => x.s.id === s.id), prev = sl[(si - 1 + sl.length) % sl.length], next = sl[(si + 1) % sl.length];
   $('page').innerHTML = `<div class="pMapWrap"><div id="pMap"></div>
     <button class="fab back" data-closepage aria-label="返回">${ic('back', 22)}</button>
+    ${sl.length > 1 && si >= 0 ? `<button class="fab pPrev" data-page="${prev.s.id}" aria-label="上一個釣場">‹</button><button class="fab pNext" data-page="${next.s.id}" aria-label="下一個釣場">›</button>` : ''}
     <button class="fab layer" id="pLayerBtn" aria-label="切換圖層">${ic('layers', 20)}</button>
     ${c ? `<div class="hud"><div>${arrow((c.wd ?? 0) + 180, 26, '#2f6f9c')}<span>${dirName(c.wd)}風<br><b>${c.ws < 3 ? c.ws.toFixed(1) : c.ws.toFixed(0)} m/s</b></span></div><div>${arrow((c.wdir ?? 0) + 180, 26, '#2f8a68')}<span>${dirName(c.wdir)}浪<br><b>${c.effHs.toFixed(1)} m</b></span></div></div>` : ''}
-    <div class="mapTag ${pl.confirmed ? 'ok' : ''}">${pl.confirmed ? '已依現場調整' : '攻略區為示意・可自行調整'}</div>
+    <div class="mapTag ${pl.confirmed ? 'ok' : ''}" id="mapTag">${pl.confirmed ? '已依現場調整' : pl.pending ? '讀衛星影像，自動規劃中…' : '衛星判讀・到現場可微調'}</div>
   </div>
+  <div class="strip" id="strip">${sl.map(x => `<button class="sChip ${x.s.id === s.id ? 'on' : ''}" data-page="${x.s.id}"><i class="${x.r ? (x.r.gate ? 'pink' : grade(x.r.total)) : 'sky'}">${x.r ? (x.r.gate ? '✕' : x.r.total) : '·'}</i>${esc(x.s.name)}</button>`).join('')}</div>
   <div class="pBody">
-    <div class="pTitle"><div><div class="eyebrow dark">${esc(s.area)}・${esc(s.type)}・面向${dirName(s.facing)}</div><h1>${esc(s.name)}</h1></div>${r && !r.gate ? ring(r.total, 76) : ''}</div>
+    <div class="pTitle"><div><div class="eyebrow dark">${esc(s.area)}・${s.wild ? '野場' : esc(s.type)}・面向${dirName(s.facing)}</div><h1>${esc(s.name)}</h1></div>${r && !r.gate ? ring(r.total, 76) : ''}</div>
     ${r && r.gate ? `<div class="warn">今天不建議：${r.reasons.map(esc).join('；')}</div>` : ''}
     <div class="editBar" id="editBar"><button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button></div>
     <div class="legend"><span><i class="lg st"></i>站位</span><span><i class="lg za"></i>攻略區</span><span><i class="lg dg"></i>危險</span><span><i class="lg fan"></i>拋投範圍</span></div>
@@ -229,11 +262,12 @@ function openPage(id) {
     <div class="row2"><a class="btn" href="${gmap(s)}">${ic('nav', 18)} 導航</a><button class="btn pink" data-startat="${s.id}">在這裡開始釣</button></div>
   </div>`;
   $('page').classList.add('on'); document.body.classList.add('noscroll'); $('page').scrollTop = 0;
-  setTimeout(() => drawPlanMap(s, c), 60);
+  setTimeout(() => { drawPlanMap(s, c); const on = $('strip').querySelector('.on'); if (on) $('strip').scrollLeft = on.offsetLeft - 18; }, 60);
+  if (pl.pending) autoFor(s).then(ok => { if (pSpot !== s) return; if (ok) openPage(s.id); else { $('mapTag').textContent = '找不到岸線，請手動放站位與攻略區'; } }).catch(() => { if (pSpot === s) $('mapTag').textContent = '衛星影像讀取失敗，請手動放置'; });
 }
 function drawPlanMap(s, c) {
   if (pMap) { pMap.remove(); pMap = null; }
-  pMap = L.map('pMap', { zoomControl: false }).setView([s.lat, s.lon], 17);
+  const st0 = plan(s).stand; pMap = L.map('pMap', { zoomControl: false }).setView([st0.lat, st0.lon], 17);
   let sat = true, layer = tileLayer(true).addTo(pMap);
   $('pLayerBtn').onclick = () => { pMap.removeLayer(layer); sat = !sat; layer = tileLayer(sat).addTo(pMap); };
   pLayers = L.layerGroup().addTo(pMap);
@@ -247,8 +281,7 @@ function drawPlanMap(s, c) {
 }
 function renderPlan(s, c) {
   pLayers.clearLayers(); const pl = plan(s);
-  const fan = [[pl.stand.lat, pl.stand.lon]]; for (let d = -55; d <= 55; d += 11) { const p = mOff(pl.stand.lat, pl.stand.lon, s.facing + d, 110); fan.push(p); }
-  L.polygon(fan, { color: '#fffdf9', weight: 1, fillColor: '#fffdf9', fillOpacity: .18, dashArray: '4 4' }).addTo(pLayers);
+  if (pl.zones.length) { const fan = [[pl.stand.lat, pl.stand.lon]], bs = pl.zones.map(z => brg(pl.stand, z)), c0 = bs[0], spread = Math.max(30, ...bs.map(b => Math.abs(((b - c0) % 360 + 540) % 360 - 180))) + 12; for (let d = -spread; d <= spread; d += spread / 6) fan.push(mOff(pl.stand.lat, pl.stand.lon, c0 + d, 95)); L.polygon(fan, { color: '#fffdf9', weight: 1, fillColor: '#fffdf9', fillOpacity: .16, dashArray: '4 4' }).addTo(pLayers); }
   const col = { A: '#f7cdd5', B: '#cbe3f4', C: '#ddd3f2' };
   pl.zones.forEach(z => {
     L.circle([z.lat, z.lon], { radius: 18, color: col[z.k], weight: 3, fillColor: col[z.k], fillOpacity: .45 }).addTo(pLayers);
@@ -263,9 +296,10 @@ function renderPlan(s, c) {
     L.marker(to, { icon: L.divIcon({ className: '', html: `<div style="transform:rotate(${c.wdir + 180}deg)">${arrow(0, 26, '#c4e8d8')}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(pLayers);
   }
 }
+const brg = (a, b) => { const y = (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), x = b.lat - a.lat; return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
 function editPlanUI() {
   const keys = [['stand', '站位'], ['A', 'A 區'], ['B', 'B 區'], ['C', 'C 區'], ['danger', '危險點']];
-  $('editBar').innerHTML = `<div class="eyebrow dark" style="margin-bottom:6px">先選要放的項目，再點地圖上的位置（再點一次危險點可刪除）</div><div class="chips wrap">${keys.map(([k, n]) => `<button class="chip ${pEdit === k ? 'on' : ''}" data-pedit="${k}">${n}</button>`).join('')}<button class="chip" data-pdone>完成</button><button class="chip" data-preset>重設為示意</button></div>`;
+  $('editBar').innerHTML = `<div class="eyebrow dark" style="margin-bottom:6px">先選要放的項目，再點地圖上的位置（再點一次危險點可刪除）</div><div class="chips wrap">${keys.map(([k, n]) => `<button class="chip ${pEdit === k ? 'on' : ''}" data-pedit="${k}">${n}</button>`).join('')}<button class="chip" data-pdone>完成</button><button class="chip" data-preset>從站位重新自動判斷</button></div>`;
 }
 function closePage() { $('page').classList.remove('on'); document.body.classList.remove('noscroll'); pEdit = null; if (S.view === 'today') rToday(); if (S.view === 'map') rMap(); }
 /* ---------- 記錄 ---------- */
@@ -274,6 +308,52 @@ const WEIGHTS = [['300 g 以下', 200], ['300–500 g', 400], ['500–800 g', 65
 const COLORS = ['橘', '粉紅', '紅底', '金底', '夜光', '自然色'];
 const TECH = ['連抽', '慢抽', '拖底', '長停'], LAYER = ['表層', '中層', '底層'];
 const active = () => S.sessions.find(s => !s.end);
+/* ---------- 遊戲化：稀有度、經驗值、等級、成就 ---------- */
+const RAR = [['N', 0, 20, '小隻也算數', 'sky'], ['R', 300, 40, '不錯的尺寸', 'mint'], ['SR', 700, 80, '大物！', 'lav'], ['SSR', 1200, 150, '傳說級巨無霸', 'lemon']];
+const rarity = c => { let r = RAR[0]; for (const x of RAR) if ((c.weight || 0) >= x[1]) r = x; return r; };
+const catchXP = c => Math.round(rarity(c)[2] * (c.species === '軟絲' ? 1 : .6));
+const TITLES = ['見習釣手', '木蝦學徒', '夜釣常客', '堤防職人', '礁岸行者', '軟絲獵人', '潮汐解讀者', '木蝦達人', '東北角傳說', '軟絲之王'];
+const LV = [0, 60, 160, 320, 540, 840, 1240, 1760, 2420, 3240, 4300];
+function xpTotal() { const ended = S.sessions.filter(x => x.end); return ended.length * 10 + ended.filter(x => !S.catches.some(c => c.sessionId === x.id)).length * 5 + S.catches.reduce((a, c) => a + catchXP(c), 0); }
+function level(xp) { let l = 0; while (l < LV.length - 1 && xp >= LV[l + 1]) l++; const a = LV[l], b = LV[l + 1] || a + 1500; return { lv: l + 1, title: TITLES[Math.min(l, TITLES.length - 1)], cur: xp - a, need: b - a, xp }; }
+const BADGES = [
+  ['first', '初次中魚', '記錄第一隻', () => S.catches.length >= 1],
+  ['aori', '軟絲到手', '第一隻軟絲', () => S.catches.some(c => c.species === '軟絲')],
+  ['kilo', '破公斤', '單隻 1 kg 以上', () => S.catches.some(c => (c.weight || 0) >= 1000)],
+  ['ssr', '傳說降臨', '抽到 SSR（1.2 kg+）', () => S.catches.some(c => (c.weight || 0) >= 1200)],
+  ['triple', '一晚三隻', '同一場中 3 隻', () => S.sessions.some(x => S.catches.filter(c => c.sessionId === x.id).length >= 3)],
+  ['five', '五連發', '同一場中 5 隻', () => S.sessions.some(x => S.catches.filter(c => c.sessionId === x.id).length >= 5)],
+  ['owl', '夜貓子', '凌晨 0–4 點中魚', () => S.catches.some(c => new Date(c.t).getHours() < 4)],
+  ['scout', '踩點達人', '在 5 個不同釣場出釣', () => new Set(S.sessions.map(x => x.spotId)).size >= 5],
+  ['wild', '野場開拓者', '在野場中魚', () => S.catches.some(c => { const x = S.sessions.find(y => y.id === c.sessionId), sp = x && S.spots.find(y => y.id === x.spotId); return sp && sp.wild; })],
+  ['areas', '全區制霸', '在 3 個區域都有釣獲', () => new Set(S.catches.map(c => { const x = S.sessions.find(y => y.id === c.sessionId), sp = x && S.spots.find(y => y.id === x.spotId); return sp && sp.area; }).filter(Boolean)).size >= 3],
+  ['color', '色彩學家', '用 4 種顏色中過', () => new Set(S.catches.map(c => c.color).filter(Boolean)).size >= 4],
+  ['comeback', '不放棄', '空軍後下一場就中', () => { const e = S.sessions.filter(x => x.end).sort((a, b) => a.start - b.start); return e.some((x, i) => i && !S.catches.some(c => c.sessionId === e[i - 1].id) && S.catches.some(c => c.sessionId === x.id)); }],
+  ['ten', '十場修行', '出釣 10 次', () => S.sessions.filter(x => x.end).length >= 10]
+];
+const earned = () => BADGES.filter(b => b[3]()).map(b => b[0]);
+function lvCard(compact) {
+  const L0 = level(xpTotal());
+  return `<div class="lvCard${compact ? ' sm' : ''}"><div class="lvBadge">Lv.${L0.lv}</div><div class="lvInfo"><b>${L0.title}</b><div class="xpBar"><i style="width:${Math.min(100, L0.cur / L0.need * 100)}%"></i></div><span>${L0.cur} / ${L0.need} XP・總經驗 ${L0.xp}</span></div></div>`;
+}
+const SQUID = col => `<svg viewBox="0 0 120 150" width="132" height="165" aria-hidden="true"><ellipse cx="60" cy="62" rx="44" ry="54" fill="${col}" opacity=".55"/><path d="M60 8c22 0 34 26 34 54s-12 46-34 46-34-18-34-46S38 8 60 8z" fill="#fffdf9"/><path d="M60 8c22 0 34 26 34 54s-12 46-34 46-34-18-34-46S38 8 60 8z" fill="${col}" opacity=".9"/><circle cx="48" cy="80" r="6" fill="#3b3432"/><circle cx="72" cy="80" r="6" fill="#3b3432"/><circle cx="50" cy="78" r="2" fill="#fff"/><circle cx="74" cy="78" r="2" fill="#fff"/><path d="M53 92q7 6 14 0" stroke="#3b3432" stroke-width="3" fill="none" stroke-linecap="round"/>${[36, 46, 56, 66, 76, 86].map((x, i) => `<path d="M${x} 104q${i % 2 ? 6 : -6} 18 0 34" stroke="${col}" stroke-width="7" fill="none" stroke-linecap="round"/>`).join('')}</svg>`;
+function reveal(c, beforeXP, beforeBadges) {
+  const r = rarity(c), gain = catchXP(c), L1 = level(beforeXP), L2 = level(beforeXP + gain);
+  const nb = BADGES.filter(b => !beforeBadges.includes(b[0]) && b[3]());
+  const el = document.createElement('div'); el.className = 'reveal r' + r[0];
+  el.innerHTML = `<div class="rays"></div>${Array.from({ length: 26 }, (_, i) => `<i class="conf" style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * .08}s;background:var(--${MAC[i % 6]}D)"></i>`).join('')}
+  <div class="rvIn"><div class="rvRar">${r[0]}</div>${SQUID(`var(--${r[4]}D)`)}<div class="rvT">${esc(c.species)}${c.weight ? `・${c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g'}` : ''}</div><div class="rvS">${r[3]}</div>
+  <div class="rvXP">+${gain} XP</div>${L2.lv > L1.lv ? `<div class="rvLv">升級！Lv.${L2.lv} ${L2.title}</div>` : ''}
+  ${nb.map(b => `<div class="rvBadge">🏅 解鎖成就「${b[1]}」</div>`).join('')}
+  <div class="rvTap">點一下繼續</div></div>`;
+  document.body.appendChild(el); requestAnimationFrame(() => el.classList.add('on'));
+  if (navigator.vibrate) navigator.vibrate(r[0] === 'N' ? 60 : [80, 60, 160]);
+  el.onclick = () => { el.classList.remove('on'); setTimeout(() => el.remove(), 250); };
+}
+function quests(sess) {
+  const cs = S.catches.filter(c => c.sessionId === sess.id), hrs = (Date.now() - sess.start) / 3600e3;
+  return [['中第一隻', cs.length >= 1], ['中三隻', cs.length >= 3], ['釣到 700 g 以上', cs.some(c => (c.weight || 0) >= 700)], ['堅持 2 小時', hrs >= 2]];
+}
 let tick;
 function snapshot(spot, t) {
   const fc = S.fc && S.fc.by[spot.id], out = { at: t };
@@ -289,16 +369,17 @@ function rLog() {
   clearInterval(tick);
   const a = active();
   if (!a) {
-    $('logBody').innerHTML = `<h1>記錄</h1><button class="hit startBig" id="startBtn"><span>開始<small>按下開始計時</small></span></button>
-    <p class="foot" style="text-align:center">沒釣到也要記，空軍紀錄一樣有用。</p>`;
+    $('logBody').innerHTML = `<h1>出擊</h1>${lvCard()}<button class="hit startBig" id="startBtn"><span>開始出擊<small>計時、記錄海況、累積經驗值</small></span></button>
+    <p class="foot" style="text-align:center">空軍也有 15 XP，而且空軍紀錄會讓推薦變準。</p>`;
     return;
   }
   const spot = S.spots.find(s => s.id === a.spotId) || { name: '?' };
   const cs = S.catches.filter(c => c.sessionId === a.id).sort((x, y) => y.t - x.t);
   $('logBody').innerHTML = `<div class="top"><div><div class="hello">釣魚中</div><h1 style="font-size:26px">${esc(spot.name)}</h1></div><button class="round" id="endBtn" aria-label="結束" style="font-size:15px;width:auto;padding:0 16px;border-radius:99px">結束</button></div>
-  <div class="timer"><div class="t" id="clock">0:00</div><div class="s">已中 ${cs.length} 隻・${esc(snapshot(spot, Date.now()).tide || '')}</div></div>
-  <button class="hit" id="hitBtn"><span>中了！<small>點一下記錄</small></span></button>
-  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-catch="${c.id}"><span class="num ${sp ? sp[1] : 'mint'}">${cs.length - i}</span><div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''}</b><span>${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
+  <div class="timer"><div class="t" id="clock">0:00</div><div class="s">已中 ${cs.length} 隻・本場 +${10 + cs.reduce((x, c) => x + catchXP(c), 0)} XP・${esc(snapshot(spot, Date.now()).tide || '')}</div></div>
+  <button class="hit" id="hitBtn"><span>中了！<small>點一下開獎</small></span></button>
+  <div class="quests">${quests(a).map(([n, d]) => `<span class="${d ? 'done' : ''}">${d ? '✓' : '○'} ${n}</span>`).join('')}</div>
+  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-catch="${c.id}"><span class="num rar${rarity(c)[0]}">${rarity(c)[0]}</span><div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''}</b><span>${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
   <button class="btn light" id="waterBtn">水色：${esc(a.clarity || '點選')}</button>`;
   const upd = () => { const m = Math.floor((Date.now() - a.start) / 60000); const el = $('clock'); if (el) el.textContent = `${Math.floor(m / 60)}:${pad(m % 60)}`; };
   upd(); tick = setInterval(upd, 15000);
@@ -323,7 +404,7 @@ function catchSheet() {
   const recentColors = [...new Set([...S.catches.map(c => c.color).filter(Boolean).reverse(), ...COLORS])].slice(0, 9);
   openSheet(`<div class="sh">記錄這一隻</div>
   <div class="step">1 ・ 什麼魚？</div><div class="grid3" data-f="species">${SPECIES.map(([n, col]) => `<button class="opt ${col}" data-v="${n}">${n}</button>`).join('')}</div>
-  <div class="step">2 ・ 大概多重？</div><div class="grid3" data-f="w">${WEIGHTS.map(([n], i) => `<button class="opt" data-v="${i}">${n}</button>`).join('')}</div>
+  <div class="step">2 ・ 大概多重？（決定稀有度）</div><div class="grid3" data-f="w">${WEIGHTS.map(([n], i) => `<button class="opt" data-v="${i}">${n}</button>`).join('')}</div>
   <input class="inp" id="wExact" type="number" inputmode="numeric" placeholder="或輸入精確重量（g），可不填">
   <div class="step">3 ・ 用哪支木蝦？</div><div class="grid3" data-f="egiId">${S.egis.map(e => `<button class="opt" data-v="${e.id}">${esc(e.size)} 號<small>${esc(e.type)}</small></button>`).join('')}</div>
   <div class="step">4 ・ 顏色</div><div class="grid3" data-f="color">${recentColors.map(c => `<button class="opt" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
@@ -331,7 +412,7 @@ function catchSheet() {
   <details style="margin-top:14px"><summary class="step" style="cursor:pointer">更多細節（選填）›</summary>
   <div class="step">跳法</div><div class="grid2" data-f="tech">${TECH.map(t => `<button class="opt" data-v="${t}">${t}</button>`).join('')}</div>
   <div class="step">水層</div><div class="grid3" data-f="layer">${LAYER.map(t => `<button class="opt" data-v="${t}">${t}</button>`).join('')}</div></details>
-  <button class="btn" id="saveCatch" style="margin-top:18px;min-height:60px;font-size:19px">儲存</button><button class="btn ghost" data-close>取消</button>`, body => {
+  <button class="btn" id="saveCatch" style="margin-top:18px;min-height:60px;font-size:19px">開獎！</button><button class="btn ghost" data-close>取消</button>`, body => {
     body.querySelectorAll('[data-f]').forEach(g => { const f = g.dataset.f; g.querySelectorAll('.opt').forEach(b => { if (String(F[f]) === b.dataset.v) b.classList.add('on'); }); });
   });
 }
@@ -340,8 +421,9 @@ async function saveCatch() {
   const exact = +$('wExact').value || null, wi = F.w != null ? WEIGHTS[+F.w] : null;
   const color = $('colorNew').value.trim() || F.color;
   const c = { id: uid(), sessionId: a.id, t: now, species: F.species, weight: exact || (wi ? wi[1] : null), wLabel: exact ? '' : (wi ? wi[0] : ''), egiId: F.egiId, color, tech: F.tech, layer: F.layer, tide: spot ? snapshot(spot, now).tide : '' };
-  await DB.put('catches', c); S.catches.push(c); closeSheet(); rLog();
-  toast(`已記錄 ${c.species}`, '復原', async () => { await DB.del('catches', c.id); S.catches = S.catches.filter(x => x.id !== c.id); rLog(); toast('已刪除'); });
+  const bx = xpTotal(), bb = earned();
+  await DB.put('catches', c); S.catches.push(c); closeSheet(); rLog(); reveal(c, bx, bb);
+  setTimeout(() => toast(`已記錄 ${c.species}`, '復原', async () => { await DB.del('catches', c.id); S.catches = S.catches.filter(x => x.id !== c.id); rLog(); toast('已刪除'); }), 300);
 }
 function catchEdit(id) {
   const c = S.catches.find(x => x.id === id);
@@ -363,7 +445,10 @@ function rMe() {
   const ended = S.sessions.filter(s => s.end), hrs = ended.reduce((x, s) => x + (s.end - s.start) / 3600e3, 0);
   const zero = ended.filter(s => !S.catches.some(c => c.sessionId === s.id)).length;
   const best = S.catches.reduce((m, c) => Math.max(m, c.weight || 0), 0);
-  $('meStats').innerHTML = `<div class="stats"><div class="stat mint"><b>${ended.length}</b><span>出釣次數</span></div><div class="stat pink"><b>${S.catches.length}</b><span>總釣獲</span></div><div class="stat lemon"><b>${best ? (best >= 1000 ? (best / 1000).toFixed(1) + ' kg' : best + ' g') : '—'}</b><span>最大一隻</span></div><div class="stat sky"><b>${ended.length ? Math.round(zero / ended.length * 100) + '%' : '—'}</b><span>空軍率</span></div></div>`;
+  const eb = earned(), spc = SPECIES.map(([n, col]) => { const cs = S.catches.filter(c => c.species === n); return { n, col, k: cs.length, best: cs.reduce((m, c) => Math.max(m, c.weight || 0), 0) }; });
+  $('meStats').innerHTML = `${lvCard()}<h2>成就 <small class="soft">${eb.length}/${BADGES.length}</small></h2><div class="badges">${BADGES.map(b => `<div class="bdg ${eb.includes(b[0]) ? 'got' : ''}"><span>${eb.includes(b[0]) ? '🏅' : '🔒'}</span><b>${b[1]}</b><small>${b[2]}</small></div>`).join('')}</div>
+  <h2>圖鑑</h2><div class="dex">${spc.map(x => `<div class="dx ${x.k ? x.col : 'none'}"><b>${x.k ? esc(x.n) : '？？？'}</b><span>${x.k ? `${x.k} 隻・最大 ${x.best ? (x.best >= 1000 ? (x.best / 1000).toFixed(1) + ' kg' : x.best + ' g') : '—'}` : '尚未遇見'}</span></div>`).join('')}</div>
+  <h2>統計</h2><div class="stats"><div class="stat mint"><b>${ended.length}</b><span>出釣次數</span></div><div class="stat pink"><b>${S.catches.length}</b><span>總釣獲</span></div><div class="stat lemon"><b>${best ? (best >= 1000 ? (best / 1000).toFixed(1) + ' kg' : best + ' g') : '—'}</b><span>最大一隻</span></div><div class="stat sky"><b>${ended.length ? Math.round(zero / ended.length * 100) + '%' : '—'}</b><span>空軍率</span></div></div>`;
   const grp = key => { const m = {}; S.catches.forEach(c => { const k = key(c); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 4); };
   const block = (t, arr, col) => arr.length ? `<div class="step">${t}</div>${arr.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div><i style="width:${v / arr[0][1] * 100}%;background:var(--${col})"></i></div><span>${v}</span></div>`).join('')}` : '';
   $('meInsight').innerHTML = S.catches.length >= 3 ? `<h2>什麼最有效</h2><div class="card">${block('潮汐', grp(c => c.tide), 'mintD')}${block('顏色', grp(c => c.color), 'pinkD')}${block('跳法', grp(c => c.tech), 'skyD')}<p class="foot">樣本少時僅供參考。累積約 10 場後，「今天」的分數會用你的紀錄修正。</p></div>` : `<div class="card soft">記錄 3 隻以上，這裡會告訴你什麼潮汐、顏色、跳法最有效。</div>`;
@@ -381,7 +466,10 @@ function sessSheet(id) {
 function spotsSheet() {
   openSheet(`<div class="sh">釣場管理</div><div class="foot" style="margin-top:0">關掉的釣場不會出現在排名。點名稱可修改座標與安全門檻。</div>
   <div class="list">${S.spots.map(s => `<div class="li"><span class="nm" data-editspot="${s.id}" style="cursor:pointer">${esc(s.name)}<small>${esc(s.area)}・面向${dirName(s.facing)}・${esc(s.type)}</small></span><button class="sw ${s.enabled ? 'on' : ''}" data-tog="${s.id}" aria-label="啟用"></button></div>`).join('')}</div>
-  <button class="btn light" id="addSpot">新增釣場</button><button class="btn ghost" data-close>完成</button>`);
+  <a class="btn light" href="#map" data-close>到地圖上點選新增野點</a>
+  <label class="btn light">匯入釣點地圖（KML / GPX / GeoJSON）<input id="impSpots" type="file" accept=".kml,.gpx,.json,.geojson,application/vnd.google-earth.kml+xml,application/gpx+xml,application/json" hidden></label>
+  <p class="foot">可匯入你從 Google 我的地圖（例如軟絲地圖）下載的 KML：在電腦版開地圖 → ⋮ → 下載 KML。匯入的點先以灰點顯示在地圖，點「加入我的釣場」才會評分。</p>
+  <button class="btn ghost" data-close>完成</button>`);
 }
 const SPOT_F = [['name', '名稱', 'text'], ['area', '區域', 'text'], ['lat', '緯度', 'number'], ['lon', '經度', 'number'], ['facing', '面向海的方向（0 北、90 東、180 南、270 西）', 'number'], ['type', '類型（磯場／漁港／沙灘）', 'text'], ['maxHs', '可接受浪高（m）', 'number'], ['maxGust', '可接受陣風（m/s）', 'number'], ['access', '交通便利 1–5', 'number'], ['cwa', '氣象署潮汐地點關鍵字（例：瑞芳）', 'text'], ['note', '備註', 'text']];
 const EGI_F = [['name', '型號', 'text'], ['size', '號數', 'text'], ['type', '沉降類型（標準型／淺場型／深場型）', 'text'], ['weight', '重量（g）', 'number'], ['sink', '沉速（秒/公尺）', 'number']];
@@ -420,8 +508,8 @@ function show(v) {
 const cur = () => (location.hash.slice(1) || 'today');
 async function refresh(force) {
   $('refresh').classList.add('spin');
-  try { const r = await fetchForecast(force); if (r === 'stale') toast('目前離線，顯示上次的預報'); else if (force) toast('已更新'); }
-  catch (e) { toast('更新失敗，請檢查網路'); }
+  try { const r = await fetchForecast(force); S.fcErr = false; if (r === 'stale') toast('目前抓不到新預報，顯示上次的資料'); else if (force) toast('已更新'); }
+  catch (e) { S.fcErr = true; toast('更新失敗，請稍後再試'); }
   $('refresh').classList.remove('spin'); if (S.view === 'today') rToday(); if (S.view === 'map') rMap();
 }
 document.body.addEventListener('click', async e => {
@@ -431,14 +519,18 @@ document.body.addEventListener('click', async e => {
   if (d.day != null) { S.opts.date = addDays(ymd(new Date()), +d.day); saveOpts(); rToday(); return refresh(false); }
   if (d.time) { const tt = TIMES.find(x => x[0] === d.time); S.opts.start = tt[1]; S.opts.hours = tt[2]; saveOpts(); rToday(); return refresh(false); }
   if (d.page) return openPage(d.page);
+  if (d.area) { S.opts.area = d.area; saveOpts(); const y = scrollY; rToday(); scrollTo(0, y); return; }
+  if (d.enable) { const s = S.spots.find(x => x.id === d.enable); s.enabled = true; await DB.put('spots', s); toast('已加入，正在更新預報'); await refresh(true); return mapCard(s, S.fc ? score(s) : null); }
+  if (t.id === 'mapAdd') { addMode = !addMode; t.classList.toggle('on', addMode); toast(addMode ? '點地圖上的岸邊位置（長按地圖也可以新增）' : '已取消'); return; }
+  if (t.id === 'newOk') { const s = await createSpot(+d.lat, +d.lon, $('newName').value.trim(), F.ntype); closeSheet(); toast('已新增，正在讀衛星影像規劃…'); await refresh(true); return openPage(s.id); }
   if (d.closepage != null) return closePage();
   if (t.id === 'editPlan') { pEdit = 'A'; return editPlanUI(); }
   if (d.pedit) { pEdit = d.pedit; return editPlanUI(); }
   if (d.pdone != null) { pEdit = null; $('editBar').innerHTML = `<button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button>`; return; }
-  if (d.preset != null) { delete pSpot.plan; await DB.put('spots', pSpot); renderPlan(pSpot, S.fc && score(pSpot) ? score(pSpot).c : null); toast('已重設'); return; }
+  if (d.preset != null) { toast('讀衛星影像中…'); try { const ok = await autoFor(pSpot, 150); toast(ok ? '已重新規劃' : '附近找不到岸線，請手動放置'); } catch (e) { toast('衛星影像讀取失敗'); } return openPage(pSpot.id); }
   if (d.startat) { closePage(); location.hash = 'log'; return startAt(d.startat); }
   if (t.id === 'mapLayer') { bigMap.removeLayer(bigLayer); bigSat = !bigSat; bigLayer = tileLayer(bigSat).addTo(bigMap); return; }
-  if (t.id === 'mapLocate') { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p => { bigMap.setView([p.coords.latitude, p.coords.longitude], 13); L.circleMarker([p.coords.latitude, p.coords.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6f9c', fillOpacity: 1 }).addTo(bigMap); }, () => toast('無法取得位置')); return; }
+  if (t.id === 'mapLocate') { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p => { bigMap.setView([p.coords.latitude, p.coords.longitude], 15); L.circleMarker([p.coords.latitude, p.coords.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6f9c', fillOpacity: 1 }).addTo(bigMap); }, () => toast('無法取得位置')); return; }
   if (d.close != null) return closeSheet();
   if (t.id === 'startBtn') return startSheet();
   if (d.start) return startAt(d.start);
@@ -474,8 +566,27 @@ document.body.addEventListener('click', async e => {
 document.body.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.ed) { const o = S[el.dataset.ed].find(x => x.id === el.dataset.id); o[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; await DB.put(el.dataset.ed, o); toast('已儲存'); }
+  if (el.id === 'impSpots' && el.files[0]) {
+    try {
+      const txt = await el.files[0].text(), pts = parseSpots(txt);
+      let n = 0;
+      for (const p of pts) { if (S.spots.some(s => Math.abs(s.lat - p.lat) < 2e-4 && Math.abs(s.lon - p.lon) < 2e-4)) continue; await createSpot(p.lat, p.lon, p.name, /港/.test(p.name) ? '漁港' : '磯場', { enabled: false, note: p.desc || '', src: 'import' }); n++; }
+      closeSheet(); toast(`匯入 ${n} 個釣點（灰點），到地圖點選加入`); location.hash = 'map'; if (S.view === 'map') rMap();
+    } catch (err) { toast('匯入失敗：' + err.message); }
+    el.value = '';
+  }
   if (el.id === 'impFile' && el.files[0]) { try { await importData(el.files[0]); closeSheet(); toast('已還原備份'); rMe(); } catch (err) { toast('還原失敗：' + err.message); } el.value = ''; }
 });
+function parseSpots(txt) {
+  const out = [], t = txt.trim();
+  if (t.startsWith('{')) { const j = JSON.parse(t); for (const f of j.features || []) if (f.geometry && f.geometry.type === 'Point') out.push({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], name: (f.properties && (f.properties.name || f.properties.Name)) || '匯入釣點' }); return out; }
+  const x = new DOMParser().parseFromString(t, 'application/xml');
+  if (x.querySelector('parsererror')) throw new Error('檔案格式看不懂');
+  x.querySelectorAll('Placemark').forEach(p => { const c = p.querySelector('Point coordinates'); if (!c) return; const [lo, la] = c.textContent.trim().split(/[,\s]+/).map(Number); const nm = p.querySelector('name'), ds = p.querySelector('description'); if (isFinite(la) && isFinite(lo)) out.push({ lat: la, lon: lo, name: (nm ? nm.textContent.trim() : '匯入釣點').slice(0, 30), desc: ds ? ds.textContent.replace(/<[^>]+>/g, ' ').trim().slice(0, 200) : '' }); });
+  x.querySelectorAll('wpt').forEach(w => { const nm = w.querySelector('name'); out.push({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: nm ? nm.textContent.trim().slice(0, 30) : '匯入釣點' }); });
+  if (!out.length) throw new Error('裡面沒有點位');
+  return out.filter(p => p.lat > 21 && p.lat < 26.5 && p.lon > 118 && p.lon < 123);
+}
 addEventListener('hashchange', () => show(cur()));
 addEventListener('resize', () => { if (S.view === 'today' && S.fc) { const b = ranked().find(x => !x.r.gate); if (b) drawTide($('tideSvg'), b.s); } });
 
