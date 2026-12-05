@@ -119,11 +119,12 @@ function rToday() {
   const tide = tideExtremes(b.s), exs = tide.ex.filter(e => e.t >= st - 2 * 3600e3 && e.t <= st + (S.opts.hours + 2) * 3600e3);
   const mt = SunCalc.getMoonTimes(new Date(st), b.s.lat, b.s.lon), mt2 = SunCalc.getMoonTimes(new Date(st + 864e5), b.s.lat, b.s.lon);
   const nowTide = tideAt(tide.ex, Math.max(Date.now(), st));
-  $('todayBody').innerHTML = `
+  $('todayBody').innerHTML = `${statusBar()}${eventBanner()}
+  ${S.opts.cwaKey ? '' : `<button class="unlock" data-open="key"><span>🔓</span><div><b>解鎖精準潮汐</b><small>填入氣象署免費金鑰，潮汐從推估變成官方預報，攻略更準</small></div><i>›</i></button>`}
   <button class="best" data-page="${b.s.id}"><div class="bThumb" style="${thumb(b.s)}"><span class="pinDot">${ic('pin', 22)}</span></div>
     <div class="bInfo"><div class="tag ${grade(b.r.total)}">最佳去處</div><div class="bName">${esc(b.s.name)}</div><div class="bWhy">${esc(reason(b))}</div><div class="bGo">查看釣場地圖與攻略區 ›</div></div></button>
   ${stageCard(b, g, hs)}
-  ${g ? `<div class="gold"><div><div class="eyebrow dark">黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
+  ${g ? `<div class="gold"><div><div class="eyebrow dark">黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}<button class="icsB" data-ics="${b.s.id}">📅 加入行事曆提醒</button></div></div>` : ''}
   <div class="panel"><div class="pHead">${ic('wave', 18)} 每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8f9bc7')}<span class="hS">${h.ws < 3 ? h.ws.toFixed(1) : h.ws.toFixed(0)}<small>m/s</small></span><span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>
   <div class="widgets">
     <div class="w"><div class="wH">${ic('wind', 16)} 風</div><div class="compass"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="2"/>${[0, 90, 180, 270].map((d, k) => `<text x="${50 + 36 * Math.sin(d * Math.PI / 180)}" y="${50 - 36 * Math.cos(d * Math.PI / 180) + 4}" font-size="10" text-anchor="middle" fill="#8b807b" font-weight="700">${'北東南西'[k]}</text>`).join('')}<g transform="rotate(${(c.wd ?? 0) + 180} 50 50)"><path d="M50 22 l10 20 h-6 v30 h-8 v-30 h-6z" fill="#ffd75e"/></g><circle cx="50" cy="50" r="5" fill="#0b1433" stroke="#ffd75e" stroke-width="2"/></svg></div><div class="wBig sm" style="text-align:center">${c.ws.toFixed(1)}<small>m/s</small></div><div class="wF">${dirName(c.wd)}風・陣風 ${c.gust.toFixed(0)}・<b>${rel(c.wd, b.s.facing)}</b></div></div>
@@ -304,6 +305,8 @@ function zoneFit(s, z, x, rf, hits) {
   if (x.rel === '離岸風' && z.depth === '深' && x.ws > 2) { f += 6; why.push('離岸風順風好拋遠'); }
   if (x.ws >= 7 && (z.dist || 60) > 70) { f -= 10; why.push('風大，遠處難控線'); }
   if (x.day && z.depth === '深') f += 10;
+  const lt = ((s.plan && s.plan.lights) || []).some(L1 => distM(L1, z) < 45);
+  if (lt && !x.day) { f += x.light < .3 ? 14 : 8; why.push('燈光就在附近，明暗交界聚小魚'); }
   if (hits) { f += Math.min(15, hits * 4); why.push(`你在這區中過 ${hits} 隻`); }
   return { f: Math.max(5, Math.min(99, Math.round(f))), why };
 }
@@ -353,7 +356,7 @@ function tactics(s, c, hs, g, hi) {
   const pl = plan(s), D0 = tacData(s, hs), h = hs[hi] || hs[0]; if (!h) return null;
   const x = condAt(s, h.t), rf = x.rate / D0.rmax;
   const mine = S.catches.filter(q => { const se = S.sessions.find(y => y.id === q.sessionId); return se && se.spotId === s.id; });
-  const zs = pl.zones.map(z => { const T = ZT[z.t] || ZT['開闊水面'], hits = mine.filter(q => q.zone === z.k).length, F = zoneFit(s, z, x, rf, hits); return { z, T, D: DEPTH[z.depth || '中'], hits, fit: F.f, why: F.why, rig: rigFor(s, z, x) }; });
+  const zs = pl.zones.map(z => { const T = ZT[z.t] || ZT['開闊水面'], hits = mine.filter(q => q.zone === z.k).length, F = zoneFit(s, z, x, rf, hits); return { z, T, D: z.depthM ? ['實測 ≈ ' + z.depthM + ' m'].concat(DEPTH[z.depth || '中'].slice(1)) : DEPTH[z.depth || '中'], hits, fit: F.f, why: F.why, rig: rigFor(s, z, x) }; });
   const main = zs.slice().sort((a, b) => b.fit - a.fit)[0];
   let next = null;
   for (let j = hi + 1; j < hs.length; j++) { const y = condAt(s, hs[j].t), r2 = y.rate / D0.rmax, best = zs.map(q => ({ q, f: zoneFit(s, q.z, y, r2, q.hits).f })).sort((a, b) => b.f - a.f)[0]; if (best && main && best.q.z.k !== main.z.k) { next = { t: hs[j].t, q: best.q, ph: y.ph }; break; } }
@@ -378,7 +381,7 @@ function openPage(id) {
     ${r && r.gate ? `<div class="warn">今天不建議：${r.reasons.map(esc).join('；')}</div>` : ''}
     <div class="editBar" id="editBar"><button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button></div>
     ${(tacState = null, tacticsHTML(s, c, hs, g))}
-    ${g ? `<div class="gold"><div><div class="eyebrow dark">這裡的黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
+    ${g ? `<div class="gold"><div><div class="eyebrow dark">這裡的黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}<button class="icsB" data-ics="${s.id}">📅 加入行事曆提醒</button></div></div>` : ''}
     ${hs.length ? `<div class="panel"><div class="pHead">每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8f9bc7')}<span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>` : ''}
     ${r ? `<div class="panel"><div class="pHead">分數組成</div>${parts.map(([n, m, col], i) => `<div class="bar"><span>${n}</span><div><i style="width:${r.parts[i] / m * 100}%;background:var(--${col}D)"></i></div><span>${r.parts[i]}/${m}</span></div>`).join('')}</div>` : ''}
     ${s.note ? `<div class="panel soft">${esc(s.note)}</div>` : ''}
@@ -402,7 +405,7 @@ function tacBox(s, hs, g, hi) {
   const T = tactics(s, null, hs, g, hi); if (!T) return ''; const ZC = { A: 'zA', B: 'zB', C: 'zC' }, m = T.main, x = T.x;
   const stars = n => '★'.repeat(n) + `<i class="sOff">${'★'.repeat(5 - n)}</i>`, diff = Math.max(1, Math.min(5, 6 - Math.round(T.h.v / 20)));
   return `<div class="quest"><div class="qTop"><span class="qLbl">QUEST ${hm(new Date(T.h.t))}</span><span class="qDiff">難度 ${stars(diff)}</span></div>
-    <div class="qMain">${m ? `<span class="zk big ${ZC[m.z.k]}">${m.z.k}</span><div><small>此刻主攻</small><b>${m.T.ic} ${esc(m.z.t)}</b><span>${m.D[0]}・約 ${m.z.dist || '?'} m・${m.z.brg != null ? dirName(m.z.brg) + '方' : ''}</span></div><div class="qFit"><b>${m.fit}</b><small>適性</small></div>` : ''}</div>
+    <div class="qMain">${m ? `<span class="zk big ${ZC[m.z.k]}">${m.z.k}</span><div><small>此刻主攻</small><b>${m.T.ic} ${esc(m.z.t)}</b><span>${m.z.depthM ? '實測 ≈ ' + m.z.depthM + ' m' : m.D[0]}・約 ${m.z.dist || '?'} m・${m.z.brg != null ? dirName(m.z.brg) + '方' : ''}</span></div><div class="qFit"><b>${m.fit}</b><small>適性</small></div>` : ''}</div>
     ${m ? `<ul class="qWhy">${m.why.slice(0, 3).map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     <div class="rig"><div><small>🦑 木蝦</small><b>${esc(m.rig.egi)}</b></div><div><small>⬇️ 沉底</small><b>${m.rig.sink}</b></div><div><small>🎨 顏色</small><b>${esc(T.color.c)}</b></div><div><small>🎵 節奏</small><b>${esc(m.rig.rhythm)}</b></div></div>
     <p class="qNote">${esc(T.color.why)}${m.rig.wt ? '・' + m.rig.wt : ''}</p>` : ''}
@@ -436,7 +439,7 @@ function drawPlanMap(s, c) {
   pMap.on('click', async e => {
     if (!pEdit) return;
     const pl = JSON.parse(JSON.stringify(plan(s))), p = { lat: e.latlng.lat, lon: e.latlng.lng };
-    if (pEdit === 'stand') pl.stand = p; else if (pEdit === 'danger') pl.danger.push(p); else { const z = pl.zones.find(z => z.k === pEdit); Object.assign(z, p); }
+    if (pEdit === 'stand') pl.stand = p; else if (pEdit === 'danger') pl.danger.push(p); else if (pEdit === 'light') (pl.lights = pl.lights || []).push(p); else { const z = pl.zones.find(z => z.k === pEdit); Object.assign(z, p); }
     pl.confirmed = true; s.plan = pl; await DB.put('spots', s); renderPlan(s, c); toast('已更新位置');
   });
 }
@@ -450,6 +453,7 @@ function renderPlan(s, c) {
     L.polyline([[pl.stand.lat, pl.stand.lon], [z.lat, z.lon]], { color: '#fffdf9', weight: 2, opacity: .8, dashArray: '2 6' }).addTo(pLayers);
   });
   pl.danger.forEach((d, i) => L.marker([d.lat, d.lon], { icon: L.divIcon({ className: '', html: '<div class="dLab">!</div>', iconSize: [28, 28], iconAnchor: [14, 14] }) }).on('click', async () => { if (pEdit !== 'danger') return; pl.danger.splice(i, 1); s.plan = pl; await DB.put('spots', s); renderPlan(s, c); }).addTo(pLayers));
+  (pl.lights || []).forEach((d, i) => L.marker([d.lat, d.lon], { icon: L.divIcon({ className: '', html: '<div class="ltLab">💡</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).on('click', async () => { if (pEdit !== 'light') return; pl.lights.splice(i, 1); s.plan = pl; await DB.put('spots', s); renderPlan(s, c); }).addTo(pLayers));
   L.marker([pl.stand.lat, pl.stand.lon], { icon: L.divIcon({ className: '', html: '<div class="stLab">站</div>', iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(pLayers);
   if (c && c.wdir != null) {
     const from = mOff(pl.stand.lat, pl.stand.lon, c.wdir, 150), to = mOff(pl.stand.lat, pl.stand.lon, c.wdir, 60);
@@ -459,8 +463,8 @@ function renderPlan(s, c) {
 }
 const brg = (a, b) => { const y = (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), x = b.lat - a.lat; return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; };
 function editPlanUI() {
-  const keys = [['stand', '站位'], ['A', 'A 區'], ['B', 'B 區'], ['C', 'C 區'], ['danger', '危險點']];
-  $('editBar').innerHTML = `<div class="eyebrow dark" style="margin-bottom:6px">先選要放的項目，再點地圖上的位置（再點一次危險點可刪除）</div><div class="chips wrap">${keys.map(([k, n]) => `<button class="chip ${pEdit === k ? 'on' : ''}" data-pedit="${k}">${n}</button>`).join('')}<button class="chip" data-pdone>完成</button><button class="chip" data-preset>從站位重新自動判斷</button></div>`;
+  const keys = [['stand', '站位'], ['A', 'A 區'], ['B', 'B 區'], ['C', 'C 區'], ['danger', '危險點'], ['light', '💡 燈光']];
+  $('editBar').innerHTML = `<div class="eyebrow dark" style="margin-bottom:6px">先選要放的項目，再點地圖上的位置（在危險點／燈光模式再點一次可刪除）</div><button class="btn sm mint" id="gpsStand" style="margin-bottom:8px">📍 我現在就站在這（用 GPS 設站位）</button><div class="chips wrap">${keys.map(([k, n]) => `<button class="chip ${pEdit === k ? 'on' : ''}" data-pedit="${k}">${n}</button>`).join('')}<button class="chip" data-pdone>完成</button><button class="chip" data-preset>從站位重新自動判斷</button></div>`;
 }
 function closePage() { $('page').classList.remove('on'); document.body.classList.remove('noscroll'); pEdit = null; if (S.view === 'today') rToday(); if (S.view === 'map') rMap(); }
 /* ---------- 記錄 ---------- */
@@ -472,10 +476,10 @@ const active = () => S.sessions.find(s => !s.end);
 /* ---------- 遊戲化：稀有度、經驗值、等級、成就 ---------- */
 const RAR = [['N', 0, 20, '小隻也算數', 'sky'], ['R', 300, 40, '不錯的尺寸', 'mint'], ['SR', 700, 80, '大物！', 'lav'], ['SSR', 1200, 150, '傳說級巨無霸', 'lemon']];
 const rarity = c => { let r = RAR[0]; for (const x of RAR) if ((c.weight || 0) >= x[1]) r = x; return r; };
-const catchXP = c => Math.round(rarity(c)[2] * (c.species === '軟絲' ? 1 : .6) * (1 + Math.min(4, (c.combo || 1) - 1) * .25));
+const catchXP = c => Math.round(rarity(c)[2] * (c.species === '軟絲' ? 1 : .6) * (1 + Math.min(4, (c.combo || 1) - 1) * .25) * evMult(c));
 const TITLES = ['見習釣手', '木蝦學徒', '夜釣常客', '堤防職人', '礁岸行者', '軟絲獵人', '潮汐解讀者', '木蝦達人', '東北角傳說', '軟絲之王'];
 const LV = [0, 60, 160, 320, 540, 840, 1240, 1760, 2420, 3240, 4300];
-function xpTotal() { const ended = S.sessions.filter(x => x.end); return ended.length * 10 + ended.filter(x => !S.catches.some(c => c.sessionId === x.id)).length * 5 + S.catches.reduce((a, c) => a + catchXP(c), 0) + earned().length * 30; }
+function xpTotal() { const ended = S.sessions.filter(x => x.end); return ended.length * 10 + ended.filter(x => !S.catches.some(c => c.sessionId === x.id)).length * 5 + S.catches.reduce((a, c) => a + catchXP(c), 0) + earned().length * 30 + specialXP(); }
 function level(xp) { let l = 0; while (l < LV.length - 1 && xp >= LV[l + 1]) l++; const a = LV[l], b = LV[l + 1] || a + 1500; return { lv: l + 1, title: TITLES[Math.min(l, TITLES.length - 1)], cur: xp - a, need: b - a, xp }; }
 const sessOf = c => S.sessions.find(y => y.id === c.sessionId), spotOf = c => { const x = sessOf(c); return x && S.spots.find(y => y.id === x.spotId); };
 const perSess = () => S.sessions.map(x => S.catches.filter(c => c.sessionId === x.id));
@@ -526,12 +530,12 @@ function reveal(c, beforeXP, beforeBadges) {
   const nb = earned().filter(k => !beforeBadges.includes(k)).map(k => { const [id, t] = k.split(':'), a = ACH.find(x => x[0] === id); return [a, +t]; });
   const el = document.createElement('div'); el.className = 'reveal r' + r[0];
   el.innerHTML = `<div class="rays"></div>${Array.from({ length: 26 }, (_, i) => `<i class="conf" style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * .08}s;background:var(--${MAC[i % 6]}D)"></i>`).join('')}
-  <div class="rvIn">${(c.combo || 1) > 1 ? `<div class="rvCombo">⚡ ${c.combo} COMBO!</div>` : ''}<div class="rvRar">${r[0]}</div><div class="rvStars">${Array.from({ length: STARS[r[0]] }, (_, i) => `<span style="animation-delay:${.25 + i * .12}s">★</span>`).join('')}</div>${SQUID(`var(--${r[4]}D)`)}<div class="rvT">${esc(c.species)}${c.weight ? `・${c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g'}` : ''}</div><div class="rvS">${r[3]}</div>${c.attr ? `<div class="rvAttr">${c.attr[0]} ${esc(c.attr[1])}・${esc(c.attr[2])}</div>` : ''}
+  <div class="rvIn">${(c.combo || 1) > 1 ? `<div class="rvCombo">⚡ ${c.combo} COMBO!</div>` : ''}<div class="rvRar">${r[0]}</div>${c.photo ? `<div class="rvPhoto"><img src="${c.photo}" alt=""></div>` : ''}<div class="rvStars">${Array.from({ length: STARS[r[0]] }, (_, i) => `<span style="animation-delay:${.25 + i * .12}s">★</span>`).join('')}</div>${c.photo ? '' : SQUID(`var(--${r[4]}D)`)}<div class="rvT">${esc(c.species)}${c.weight ? `・${c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g'}` : ''}</div><div class="rvS">${r[3]}</div>${c.attr ? `<div class="rvAttr">${orb(c.attr, 24)} ${esc(c.attr[1])}・${esc(c.attr[2])}</div>` : ''}
   <div class="rvXP">+${gain} XP</div>${L2.lv > L1.lv ? `<div class="rvLv">升級！Lv.${L2.lv} ${L2.title}</div>` : ''}
   ${nb.map(([a, t]) => `<div class="rvBadge t${t}">${MEDAL[t]} ${a[2]} 成就「${a[1]}」${TIERN[t]}階達成！</div>`).join('')}
   <div class="rvTap">點一下繼續</div></div>`;
   document.body.appendChild(el); requestAnimationFrame(() => el.classList.add('on'));
-  if (navigator.vibrate) navigator.vibrate(r[0] === 'N' ? 60 : [80, 60, 160]);
+  if (navigator.vibrate) navigator.vibrate(r[0] === 'N' ? 60 : [80, 60, 160]); sfx(r[0] === 'N' ? 'hit' : 'win');
   el.onclick = () => { el.classList.remove('on'); setTimeout(() => el.remove(), 250); };
 }
 function quests(sess) {
@@ -554,7 +558,7 @@ function rLog() {
   const a = active();
   if (!a) {
     const eb = earned().length;
-    $('logBody').innerHTML = `<h1 class="gameH">出擊</h1>${lvCard()}<button class="hit startBig" id="startBtn"><span>開始出擊<small>計時・記錄海況・累積經驗</small></span></button>
+    $('logBody').innerHTML = `${statusBar()}<h1 class="gameH">出擊</h1>${eventBanner()}${lvCard()}<button class="hit startBig" id="startBtn"><span>開始出擊<small>計時・記錄海況・累積經驗</small></span></button>
     <p class="foot" style="text-align:center">空軍也有 15 XP，空軍紀錄一樣會讓推薦變準。</p>
     <div class="secH"><h2>成就 <small class="soft">${eb} / ${ACH.length * 3} 階</small></h2></div>${achGrid(ACH.slice().sort((x, y) => achTier(y).t - achTier(x).t))}`;
     return;
@@ -562,14 +566,16 @@ function rLog() {
   const spot = S.spots.find(s => s.id === a.spotId) || { name: '?' };
   const cs = S.catches.filter(c => c.sessionId === a.id).sort((x, y) => y.t - x.t);
   $('logBody').innerHTML = `<div class="top"><div><div class="hello">釣魚中</div><h1 style="font-size:26px">${esc(spot.name)}</h1></div><button class="round" id="endBtn" aria-label="結束" style="font-size:15px;width:auto;padding:0 16px;border-radius:99px">結束</button></div>
-  <div class="timer"><div class="t" id="clock">0:00</div><div class="s">已中 ${cs.length} 隻・本場 +${10 + cs.reduce((x, c) => x + catchXP(c), 0)} XP・${esc(snapshot(spot, Date.now()).tide || '')}</div></div>
-  <button class="hit" id="hitBtn"><span>中了！<small>點一下開獎</small></span></button>
+  <div class="timer"><div class="t" id="clock">0:00</div><div class="s">已中 ${cs.length} 隻・特殊 ${(a.ev || []).length}・本場 +${10 + cs.reduce((x, c) => x + catchXP(c), 0)} XP・${esc(snapshot(spot, Date.now()).tide || '')}</div></div>
+  ${slingHTML(a, spot)}
+  <div class="actRow"><button class="hit" id="hitBtn"><span>中了！<small>開獎</small></span></button><button class="spBtn" id="spBtn"><span>🌏👟🕸️</span><b>特殊狀況</b><small>雜物・根掛・意外</small></button></div>
   <div class="quests">${quests(a).map(([n, d]) => `<span class="${d ? 'done' : ''}">${d ? '✓' : '○'} ${n}</span>`).join('')}</div>
   <div class="secH"><h2>快解鎖的成就</h2></div>${achGrid(nearAch(3))}
-  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-catch="${c.id}"><span class="num rar${rarity(c)[0]}">${rarity(c)[0]}</span><div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''} <small style="color:#ffb000">${'★'.repeat(STARS[rarity(c)[0]])}</small></b><span>${c.attr ? c.attr[0] + ' ' : ''}${c.combo > 1 ? '⚡' + c.combo + '連 ' : ''}${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
+  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-card="${c.id}">${c.photo ? `<img class="cThumb" src="${c.photo}" alt="">` : `<span class="num rar${rarity(c)[0]}">${rarity(c)[0]}</span>`}<div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''} <small style="color:#ffb000">${'★'.repeat(STARS[rarity(c)[0]])}</small></b><span>${c.attr ? c.attr[0] + ' ' : ''}${c.combo > 1 ? '⚡' + c.combo + '連 ' : ''}${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
   <button class="btn light" id="waterBtn">水色：${esc(a.clarity || '點選')}</button>`;
   const upd = () => { const m = Math.floor((Date.now() - a.start) / 60000); const el = $('clock'); if (el) el.textContent = `${Math.floor(m / 60)}:${pad(m % 60)}`; };
   upd(); tick = setInterval(upd, 15000);
+  requestAnimationFrame(() => slingInit(a, S.spots.find(s => s.id === a.spotId)));
 }
 const egiName = id => { const e = S.egis.find(x => x.id === id); return e ? `${e.size} ${e.type.replace('型', '')}` : ''; };
 function startSheet() {
@@ -587,19 +593,22 @@ async function startAt(id) {
 let F = {};
 function catchSheet() {
   const last = [...S.catches].sort((a, b) => b.t - a.t)[0] || {};
-  F = { zone: '', species: '軟絲', w: null, egiId: last.egiId || S.egis[0]?.id, color: last.color || '', tech: last.tech || '連抽', layer: last.layer || '底層' };
+  F = { zone: lastLand.k && Date.now() - lastLand.t < 15 * 60e3 ? lastLand.k : '', clarity: (active() || {}).clarity || '', photo: null, species: '軟絲', w: null, egiId: last.egiId || S.egis[0]?.id, color: last.color || '', tech: last.tech || '連抽', layer: last.layer || '底層' };
   const recentColors = [...new Set([...S.catches.map(c => c.color).filter(Boolean).reverse(), ...COLORS])].slice(0, 9);
   openSheet(`<div class="sh">記錄這一隻</div>
   <div class="step">1 ・ 什麼魚？</div><div class="grid3" data-f="species">${SPECIES.map(([n, col]) => `<button class="opt ${col}" data-v="${n}">${n}</button>`).join('')}</div>
   <div class="step">2 ・ 大概多重？（決定稀有度）</div><div class="grid3" data-f="w">${WEIGHTS.map(([n], i) => `<button class="opt" data-v="${i}">${n}</button>`).join('')}</div>
   <input class="inp" id="wExact" type="number" inputmode="numeric" placeholder="或輸入精確重量（g），可不填">
   ${(() => { const a = active(), sp = a && S.spots.find(x => x.id === a.spotId), zs = sp && sp.plan ? sp.plan.zones : []; return zs.length ? `<div class="step">在哪一區中的？（攻略會依你的戰績調整）</div><div class="grid4" data-f="zone">${zs.map(z => `<button class="opt z${z.k}" data-v="${z.k}">${z.k}<small>${esc(z.t || '')}</small></button>`).join('')}<button class="opt" data-v="其他">其他</button></div>` : ''; })()}
+  <div class="step">水色</div><div class="grid3" data-f="clarity">${['清澈', '微濁', '混濁'].map(n => `<button class="opt" data-v="${n}">${n}</button>`).join('')}</div>
+  <input class="inp" id="cSink" type="number" inputmode="decimal" placeholder="這區沉底幾秒？（選填，用來校正水深）">
   <div class="step">3 ・ 用哪支木蝦？</div><div class="grid3" data-f="egiId">${S.egis.map(e => `<button class="opt" data-v="${e.id}">${esc(e.size)} 號<small>${esc(e.type)}</small></button>`).join('')}</div>
   <div class="step">4 ・ 顏色</div><div class="grid3" data-f="color">${recentColors.map(c => `<button class="opt" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
   <input class="inp" id="colorNew" placeholder="其他顏色，例：橘表布・紅底">
   <details style="margin-top:14px"><summary class="step" style="cursor:pointer">更多細節（選填）›</summary>
   <div class="step">跳法</div><div class="grid2" data-f="tech">${TECH.map(t => `<button class="opt" data-v="${t}">${t}</button>`).join('')}</div>
   <div class="step">水層</div><div class="grid3" data-f="layer">${LAYER.map(t => `<button class="opt" data-v="${t}">${t}</button>`).join('')}</div></details>
+  <label class="photoPick"><div id="cPhotoPv">📸</div><span>拍一張照片做成角色卡（選填）</span><input id="cPhoto" type="file" accept="image/*" capture="environment" hidden></label>
   <button class="btn" id="saveCatch" style="margin-top:18px;min-height:60px;font-size:19px">開獎！</button><button class="btn ghost" data-close>取消</button>`, body => {
     body.querySelectorAll('[data-f]').forEach(g => { const f = g.dataset.f; g.querySelectorAll('.opt').forEach(b => { if (String(F[f]) === b.dataset.v) b.classList.add('on'); }); });
   });
@@ -610,7 +619,8 @@ async function saveCatch() {
   const exact = +$('wExact').value || null, wi = F.w != null ? WEIGHTS[+F.w] : null;
   const color = $('colorNew').value.trim() || F.color;
   const c = { id: uid(), sessionId: a.id, t: now, species: F.species, weight: exact || (wi ? wi[1] : null), wLabel: exact ? '' : (wi ? wi[0] : ''), egiId: F.egiId, color, tech: F.tech, layer: F.layer, tide: spot ? snapshot(spot, now).tide : '', zone: F.zone || '', gold: spot ? goldAt(spot, now) : null };
-  c.attr = attrOf(spot, now, c.tide); c.combo = comboOf(c);
+  c.attr = attrOf(spot, now, c.tide); c.combo = comboOf(c); c.clarity = F.clarity || ''; if (F.photo) c.photo = F.photo;
+  const sk = +$('cSink').value; if (sk > 1 && sk < 60) { c.sink = sk; if (spot && c.zone && c.zone !== '其他') { spot.calib = spot.calib || {}; (spot.calib[c.zone] = spot.calib[c.zone] || []).push(sk); applyCalib(spot); await DB.put('spots', spot); } }
   const bx = xpTotal(), bb = earned();
   await DB.put('catches', c); S.catches.push(c); closeSheet(); rLog(); reveal(c, bx, bb);
   setTimeout(() => toast(`已記錄 ${c.species}`, '復原', async () => { await DB.del('catches', c.id); S.catches = S.catches.filter(x => x.id !== c.id); rLog(); toast('已刪除'); }), 300);
@@ -632,25 +642,29 @@ function endSheet() {
 
 /* ---------- 我的 ---------- */
 function rMe() {
+  if ($('sfxTog')) $('sfxTog').classList.toggle('on', S.opts.sfx !== false);
   const ended = S.sessions.filter(s => s.end), hrs = ended.reduce((x, s) => x + (s.end - s.start) / 3600e3, 0);
   const zero = ended.filter(s => !S.catches.some(c => c.sessionId === s.id)).length;
   const best = S.catches.reduce((m, c) => Math.max(m, c.weight || 0), 0);
   const eb = earned(), spc = SPECIES.map(([n, col]) => { const cs = S.catches.filter(c => c.species === n); return { n, col, k: cs.length, best: cs.reduce((m, c) => Math.max(m, c.weight || 0), 0) }; });
   $('meStats').innerHTML = `${lvCard()}<h2>成就 <small class="soft">${eb.length}/${ACH.length * 3} 階</small></h2>${achGrid(ACH)}
+  ${S.catches.length ? `<h2>卡片收藏 <small class="soft">${S.catches.length} 張</small></h2><div class="cards">${S.catches.slice().sort((a, b) => STARS[rarity(b)[0]] - STARS[rarity(a)[0]] || b.t - a.t).slice(0, 24).map(c => cardHTML(c)).join('')}</div>` : ''}
+  <h2>獎盃櫃</h2><div class="troph">${SPECIAL.map(x => { const n = evCount(x[0]); return `<div class="tr ${n ? '' : 'none'}"><span>${n ? x[1] : '❔'}</span><b>${n ? esc(x[2]) : '？？？'}</b><small>${n ? '×' + n : ''}</small></div>`; }).join('')}</div>
   <h2>圖鑑</h2><div class="dex">${spc.map(x => `<div class="dx ${x.k ? x.col : 'none'}"><b>${x.k ? esc(x.n) : '？？？'}</b><span>${x.k ? `${x.k} 隻・最大 ${x.best ? (x.best >= 1000 ? (x.best / 1000).toFixed(1) + ' kg' : x.best + ' g') : '—'}` : '尚未遇見'}</span></div>`).join('')}</div>
   <h2>統計</h2><div class="stats"><div class="stat mint"><b>${ended.length}</b><span>出釣次數</span></div><div class="stat pink"><b>${S.catches.length}</b><span>總釣獲</span></div><div class="stat lemon"><b>${best ? (best >= 1000 ? (best / 1000).toFixed(1) + ' kg' : best + ' g') : '—'}</b><span>最大一隻</span></div><div class="stat sky"><b>${ended.length ? Math.round(zero / ended.length * 100) + '%' : '—'}</b><span>空軍率</span></div></div>`;
   const grp = key => { const m = {}; S.catches.forEach(c => { const k = key(c); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 4); };
   const block = (t, arr, col) => arr.length ? `<div class="step">${t}</div>${arr.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><div><i style="width:${v / arr[0][1] * 100}%;background:var(--${col})"></i></div><span>${v}</span></div>`).join('')}` : '';
-  $('meInsight').innerHTML = S.catches.length >= 3 ? `<h2>什麼最有效</h2><div class="card">${block('潮汐', grp(c => c.tide), 'mintD')}${block('顏色', grp(c => c.color), 'pinkD')}${block('跳法', grp(c => c.tech), 'skyD')}<p class="foot">樣本少時僅供參考。累積約 10 場後，「今天」的分數會用你的紀錄修正。</p></div>` : `<div class="card soft">記錄 3 隻以上，這裡會告訴你什麼潮汐、顏色、跳法最有效。</div>`;
+  $('meInsight').innerHTML = S.catches.length >= 3 ? `<h2>什麼最有效</h2><div class="card">${block('潮汐', grp(c => c.tide), 'mintD')}${block('顏色', grp(c => c.color), 'pinkD')}${block('跳法', grp(c => c.tech), 'skyD')}${block('水色', grp(c => c.clarity), 'lavD')}${block('屬性', grp(c => c.attr && c.attr[1]), 'peachD')}<p class="foot">樣本少時僅供參考。累積約 10 場後，「今天」的分數會用你的紀錄修正。</p></div>` : `<div class="card soft">記錄 3 隻以上，這裡會告訴你什麼潮汐、顏色、跳法最有效。</div>`;
   const hist = ended.sort((x, y) => y.start - x.start);
   $('meHist').innerHTML = hist.length ? `<div class="list">${hist.slice(0, 30).map((s, i) => { const sp = S.spots.find(x => x.id === s.spotId), n = S.catches.filter(c => c.sessionId === s.id).length, d = new Date(s.start); return `<button class="li" data-sess="${s.id}"><span class="num ${n ? MAC[i % MAC.length] : 'lemon'}">${n}</span><span class="nm">${esc(sp?.name || '已刪除的釣場')}<small>${d.getMonth() + 1}/${d.getDate()}・${((s.end - s.start) / 3600e3).toFixed(1)} 小時・${esc(s.snap?.tide || '')}</small></span><i>›</i></button>`; }).join('')}</div>` : `<div class="card soft">還沒有紀錄。到「記錄」按開始。</div>`;
 }
 function sessSheet(id) {
   const s = S.sessions.find(x => x.id === id), sp = S.spots.find(x => x.id === s.spotId), cs = S.catches.filter(c => c.sessionId === id).sort((a, b) => a.t - b.t), d = new Date(s.start);
   openSheet(`<div class="sh">${esc(sp?.name || '')}</div><div class="foot" style="margin-top:0">${d.getMonth() + 1}/${d.getDate()} ${hm(d)}–${hm(new Date(s.end))}</div>
-  <div class="card">${cs.length ? cs.map(c => `<div class="catchRow"><span class="num ${(SPECIES.find(x => x[0] === c.species) || [0, 'mint'])[1]}">${hm(new Date(c.t)).slice(0, 2)}</span><div><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''}</b><span>${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}・${esc(c.tide || '')}</span></div></div>`).join('') : '<span class="soft">空軍</span>'}</div>
+  <div class="card">${cs.length ? cs.map(c => `<div class="catchRow" data-card="${c.id}"><span class="num ${(SPECIES.find(x => x[0] === c.species) || [0, 'mint'])[1]}">${hm(new Date(c.t)).slice(0, 2)}</span><div><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''}</b><span>${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}・${esc(c.tide || '')}</span></div></div>`).join('') : '<span class="soft">空軍</span>'}</div>
   <div class="card kv"><span>浪</span><b>${s.snap?.hs ?? '—'} m ${dirName(s.snap?.wdir)}</b><span>風</span><b>${s.snap?.ws ?? '—'} m/s ${dirName(s.snap?.wd)}</b><span>月光</span><b>${s.snap?.moon ?? '—'}%</b><span>水色</span><b>${esc(s.clarity || '未記')}</b></div>
   ${s.note ? `<div class="card soft">${esc(s.note)}</div>` : ''}
+  <button class="btn" data-sharesess="${s.id}">分享戰績圖</button>
   <button class="btn pink" data-delsess="${s.id}">刪除這次紀錄</button><button class="btn ghost" data-close>關閉</button>`);
 }
 function spotsSheet() {
@@ -740,7 +754,7 @@ document.body.addEventListener('click', async e => {
   if (t.id === 'waterBtn') return waterSheet();
   if (d.water) { const a = active(); a.clarity = d.water; await DB.put('sessions', a); closeSheet(); rLog(); return; }
   if (t.id === 'endBtn') return endSheet();
-  if (t.id === 'endOk') { const a = active(); a.end = Date.now(); a.note = $('endNote').value.trim(); await DB.put('sessions', a); closeSheet(); rLog(); const lb = (await DB.get('lastBackup')) || 0; toast(Date.now() - lb > 7 * 864e5 ? '已儲存。記得到「我的」備份' : '已儲存，辛苦了！'); return; }
+  if (t.id === 'endOk') { const a = active(); a.end = Date.now(); a.note = $('endNote').value.trim(); await DB.put('sessions', a); closeSheet(); rLog(); stageClear(a.id); const lb = (await DB.get('lastBackup')) || 0; toast(Date.now() - lb > 7 * 864e5 ? '已儲存。記得到「我的」備份' : '已儲存，辛苦了！'); return; }
   if (d.sess) return sessSheet(d.sess);
   if (d.delsess) { if (t.textContent !== '確定刪除？再按一次') { t.textContent = '確定刪除？再按一次'; return; } await DB.del('sessions', d.delsess); for (const c of S.catches.filter(c => c.sessionId === d.delsess)) await DB.del('catches', c.id); S.sessions = S.sessions.filter(s => s.id !== d.delsess); S.catches = S.catches.filter(c => c.sessionId !== d.delsess); closeSheet(); rMe(); toast('已刪除'); return; }
   if (d.open) return ({ spots: spotsSheet, egis: egisSheet, key: keySheet, backup: backupSheet })[d.open]();
@@ -779,6 +793,346 @@ function parseSpots(txt) {
   if (!out.length) throw new Error('裡面沒有點位');
   return out.filter(p => p.lat > 21 && p.lat < 26.5 && p.lon > 118 && p.lon < 123);
 }
+/* ================= v7 玩樂層：彈弓拋投、特殊狀況、照片卡、戰績分享、行事曆、祭典 ================= */
+/* --- 音效（Web Audio 合成，不用任何音檔） --- */
+let AC = null;
+function sfx(k) {
+  if (S.opts.sfx === false) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const N = {
+      pull: [[220, .05, 'triangle']], shot: [[520, .06, 'square'], [780, .08, 'square']], hit: [[880, .07, 'square'], [1320, .12, 'square']],
+      land: [[300, .08, 'sine'], [200, .1, 'sine']], win: [[523, .1, 'square'], [659, .1, 'square'], [784, .1, 'square'], [1046, .25, 'square']],
+      junk: [[400, .12, 'sawtooth'], [300, .12, 'sawtooth'], [200, .3, 'sawtooth']], earth: [[130, .2, 'sawtooth'], [98, .5, 'sawtooth']], tick: [[1200, .03, 'square']]
+    }[k] || [];
+    let t = AC.currentTime;
+    for (const [f, d, w] of N) { const o = AC.createOscillator(), g = AC.createGain(); o.type = w; o.frequency.value = f; g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + d + .02); t += d * .8; }
+  } catch (e) { }
+}
+const buzz = p => { if (navigator.vibrate) navigator.vibrate(p); };
+
+/* --- 屬性（五屬性球） --- */
+const ELEM = { '晨暮屬性': ['火', '#ff5a3c'], '潮屬性': ['水', '#2f9bff'], '日屬性': ['木', '#2bc76b'], '月屬性': ['光', '#ffc400'], '闇屬性': ['闇', '#8a4dff'] };
+const orb = (attr, sz = 26) => { const e = attr && ELEM[attr[1]]; return e ? `<span class="orb" style="--oc:${e[1]};width:${sz}px;height:${sz}px;font-size:${sz * .5}px">${e[0]}</span>` : ''; };
+
+/* --- 祭典（季節活動） --- */
+const EVENTS = [
+  { id: 'spring', name: '春季大物祭', icon: '🌸', from: '03-15', to: '06-15', desc: 'SR 以上經驗值 ×2', mult: c => rarity(c)[0] === 'SR' || rarity(c)[0] === 'SSR' ? 2 : 1 },
+  { id: 'summer', name: '夏夜晨暮祭', icon: '🎆', from: '07-01', to: '08-31', desc: '晨暮屬性經驗值 ×2', mult: c => c.attr && c.attr[1] === '晨暮屬性' ? 2 : 1 },
+  { id: 'autumn', name: '秋季新子祭', icon: '🍁', from: '09-01', to: '11-30', desc: '每隻經驗值 ×1.5，數量就是正義', mult: () => 1.5 },
+  { id: 'winter', name: '冬夜燈下祭', icon: '🏮', from: '12-01', to: '03-14', desc: '19 點後中魚經驗值 ×2', mult: c => { const h = new Date(c.t).getHours(); return h >= 19 || h < 5 ? 2 : 1; } }
+];
+function eventAt(t) {
+  const d = new Date(t), md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return EVENTS.find(e => e.from <= e.to ? md >= e.from && md <= e.to : md >= e.from || md <= e.to) || null;
+}
+const evMult = c => { const e = eventAt(c.t); return e ? e.mult(c) : 1; };
+function eventBanner() {
+  const e = eventAt(Date.now()); if (!e) return '';
+  const n = S.catches.filter(c => eventAt(c.t) === e && new Date(c.t).getFullYear() === new Date().getFullYear()).length;
+  return `<div class="evBan"><span class="evI">${e.icon}</span><div><small>限時祭典開催中</small><b>${e.name}</b><span>${e.desc}・至 ${e.to.replace('-', '/')}</span></div><em>${n}<small>隻</small></em></div>`;
+}
+
+/* --- 特殊狀況（雜物、根掛、意外） --- */
+const SPECIAL = [
+  ['earth', '🌏', '地球', 'EARTH', '恭喜！你釣到了地球', '重量約 5.97×10²⁴ kg，請小心收線（或直接剪線）', 5],
+  ['rope', '🪢', '繩子', 'JUNK', '釣到一條繩子', '大概是哪艘船留下的紀念品', 3],
+  ['shoe', '👟', '鞋子', 'JUNK', '釣到一隻鞋子', '另一隻還在海底等你', 3],
+  ['net', '🕸️', '網子', 'JUNK', '釣到一片網子', '順手帶走，海洋感謝你', 6],
+  ['bag', '🛍️', '塑膠袋', 'JUNK', '釣到塑膠袋', '在水裡飄起來很像軟絲，騙到你了', 3],
+  ['weed', '🌿', '海草', 'JUNK', '掛到海草', '有藻場代表有軟絲產卵床，記住這一區', 2],
+  ['empty', '🫥', '空抱', 'MISS', '抱了但沒中', '有抱就有魚！下一竿停久一點再揚竿', 4],
+  ['ink', '💦', '墨汁攻擊', 'INK', '被軟絲噴墨', '墨汁＝這裡剛剛有魚，繼續打', 4],
+  ['lost', '✂️', '斷線失蝦', 'LOST', '木蝦陣亡', '一路好走，牠會變成別人的寶藏', 2],
+  ['tangle', '🧶', '炸線', 'OOPS', 'PE 線打結', '深呼吸，綁好再戰', 1],
+  ['bite', '🐡', '尾巴被咬', 'OOPS', '木蝦被河豚咬了', '有魚但不是軟絲，換個區試試', 2],
+  ['wave', '🌊', '被浪打', 'DANGER', '被浪打到', '退後！站位離堤邊 2 公尺以上', 1],
+  ['cat', '🐈', '野貓來訪', 'FRIEND', '野貓來討魚', '今晚的觀眾已就位', 2],
+  ['patrol', '🚨', '海巡關心', 'FRIEND', '海巡來關心', '證件帶好、禁釣區別去', 2],
+  ['egi', '🎁', '撿到別人的木蝦', 'LUCKY', '撿到寶！', '釣到別人掛底的木蝦，免費補給', 10],
+  ['fish', '🐟', '外道魚', 'BONUS', '釣到外道魚', '不是軟絲，但也算中魚', 5]
+];
+const evs = () => S.sessions.flatMap(x => (x.ev || []).map(e => ({ ...e, sid: x.id, spotId: x.spotId })));
+const evCount = k => evs().filter(e => (Array.isArray(k) ? k.includes(e.k) : e.k === k)).length;
+const castTotal = () => S.sessions.reduce((a, x) => a + (x.casts || 0), 0);
+const FUN_ACH = [
+  ['earth', '地球獎盃', '🌏', '釣到地球（根掛）的次數', () => evCount('earth'), [1, 10, 50], '次'],
+  ['junk', '海洋清道夫', '🧹', '釣起繩子、鞋子、網子、塑膠袋', () => evCount(['rope', 'shoe', 'net', 'bag']), [1, 5, 20], '件'],
+  ['shoe', '灰姑娘', '👟', '釣到鞋子（湊滿一雙？）', () => evCount('shoe'), [1, 2, 6], '隻'],
+  ['ink', '墨汁洗禮', '💦', '被軟絲噴墨', () => evCount('ink'), [1, 5, 20], '次'],
+  ['lost', '木蝦墓園', '🪦', '斷線失蝦', () => evCount('lost'), [1, 5, 15], '支'],
+  ['lucky', '撿到寶', '🎁', '釣到別人的木蝦', () => evCount('egi'), [1, 3, 6], '支'],
+  ['cast', '拋投機器', '🏹', '彈弓累積拋投', () => castTotal(), [50, 300, 1500], '投'],
+  ['sniper', '神射手', '🎯', '拋投命中攻略區', () => S.sessions.reduce((a, x) => a + Object.values(x.castZ || {}).reduce((p, q) => p + q, 0), 0), [20, 150, 800], '投'],
+  ['photo', '攝影師', '📸', '有照片的釣獲卡', () => S.catches.filter(c => c.photo).length, [1, 10, 30], '張'],
+  ['fest', '祭典達人', '🎉', '祭典期間中魚', () => S.catches.filter(c => eventAt(c.t)).length, [1, 10, 40], '隻'],
+  ['sink', '測深員', '📏', '回報沉底秒數', () => S.spots.reduce((a, s) => a + Object.values(s.calib || {}).reduce((p, q) => p + q.length, 0), 0), [3, 15, 50], '次']
+];
+function specialSheet() {
+  openSheet(`<div class="sh">發生什麼事？</div><div class="foot" style="margin-top:0">雜物與意外也算經驗值，還有專屬獎盃</div>
+  <div class="spGrid">${SPECIAL.map(s => `<button class="spB r${s[3]}" data-sp="${s[0]}"><span>${s[1]}</span><b>${s[2]}</b><small>${evCount(s[0]) || ''}</small></button>`).join('')}</div>
+  <button class="btn ghost" data-close>取消</button>`);
+}
+async function addSpecial(k) {
+  const a = active(); if (!a) return; const sp = SPECIAL.find(s => s[0] === k), bx = xpTotal(), bb = earned();
+  a.ev = a.ev || []; a.ev.push({ t: Date.now(), k, zone: lastLand.k || '' }); await DB.put('sessions', a);
+  closeSheet(); rLog(); specialReveal(sp, bx, bb);
+}
+function specialReveal(sp, bx, bb) {
+  const nb = earned().filter(k => !bb.includes(k)).map(k => { const [id, t] = k.split(':'), a = ACH.find(x => x[0] === id); return [a, +t]; });
+  const n = evCount(sp[0]), earth = sp[0] === 'earth', el = document.createElement('div');
+  el.className = 'reveal rJ r' + sp[3];
+  el.innerHTML = `<div class="rays"></div><div class="rvIn"><div class="rvRar">${sp[3]}</div>
+  <div class="spBig ${earth ? 'spin' : 'wob'}">${sp[1]}</div>${earth ? '<div class="trophy">🏆</div>' : ''}
+  <div class="rvT">${esc(sp[4])}</div><div class="rvS">${esc(sp[5])}</div>
+  <div class="rvAttr">第 ${n} 次・${esc(sp[2])}</div><div class="rvXP">+${xpTotal() - bx} XP</div>
+  ${nb.map(([a, t]) => `<div class="rvBadge t${t}">${MEDAL[t]} ${a[2]} 成就「${a[1]}」${TIERN[t]}階達成！</div>`).join('')}
+  <div class="rvTap">點一下繼續</div></div>`;
+  document.body.appendChild(el); requestAnimationFrame(() => el.classList.add('on'));
+  sfx(earth ? 'earth' : sp[3] === 'LUCKY' || sp[3] === 'BONUS' ? 'win' : 'junk'); buzz(earth ? [200, 80, 200] : 80);
+  el.onclick = () => { el.classList.remove('on'); setTimeout(() => el.remove(), 250); };
+}
+const specialXP = () => S.sessions.reduce((a, x) => a + (x.ev || []).reduce((p, e) => p + ((SPECIAL.find(s => s[0] === e.k) || [])[6] || 0), 0) + Math.floor((x.casts || 0) / 10), 0);
+
+/* --- 彈弓拋投：拉、放、撞牆反彈、落點命中攻略區，然後沉底計時 --- */
+let lastLand = {}, sling = null;
+function slingHTML(a, spot) {
+  const z = (spot && plan(spot).zones) || [], hits = a.castZ || {};
+  return `<div class="slingBox"><div class="slingHead"><span class="qLbl">拋投 ${a.casts || 0}</span>${z.map(q => `<span class="zPill z${q.k}">${q.k} ${hits[q.k] || 0}</span>`).join('')}<span class="slingTip" id="slingTip">往後拉，放開拋投</span></div>
+  <canvas id="slingCv"></canvas><div class="sinkBar" id="sinkBar"></div></div>`;
+}
+function slingInit(a, spot) {
+  const cv = $('slingCv'); if (!cv) return; if (sling && sling.raf) cancelAnimationFrame(sling.raf);
+  const W = cv.clientWidth, H = 300, dpr = devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const pl = spot ? plan(spot) : null, shoreY = H - 46, sx = W / 2;
+  const col = { A: '#ff4f7b', B: '#2f9bff', C: '#9b6bff' };
+  const maxD = Math.max(90, ...((pl && pl.zones) || []).map(z => z.dist || 60));
+  const scale = (shoreY - 40) / maxD;
+  let zs = ((pl && pl.zones) || []).map(z => { const rel = ((brg(pl.stand, z) - (spot.facing || 0) + 540) % 360) - 180, d = (z.dist || 60) / maxD; return { k: z.k, t: z.t, x: sx + Math.sin(rel * Math.PI / 180) * (W / 2 - 40) * Math.max(.5, d) * 1.6, y: shoreY - 40 - Math.max(.15, Math.cos(rel * Math.PI / 180)) * d * (shoreY - 110), r: 28 }; });
+  zs.forEach(z => { z.x = Math.max(36, Math.min(W - 36, z.x)); z.y = Math.max(44, Math.min(shoreY - 50, z.y)); });
+  for (let it = 0; it < 30; it++) for (const a1 of zs) for (const b1 of zs) { if (a1 === b1) continue; const dx = b1.x - a1.x, dy = b1.y - a1.y, dd = Math.hypot(dx, dy) || 1; if (dd < 76) { const k = (76 - dd) / 2 / dd; a1.x -= dx * k; a1.y -= dy * k; b1.x += dx * k; b1.y += dy * k; a1.x = Math.max(36, Math.min(W - 36, a1.x)); b1.x = Math.max(36, Math.min(W - 36, b1.x)); a1.y = Math.max(44, Math.min(shoreY - 50, a1.y)); b1.y = Math.max(44, Math.min(shoreY - 50, b1.y)); } }
+  if (!zs.length) zs = [{ k: 'A', x: W * .3, y: 90, r: 26 }, { k: 'B', x: W * .7, y: 120, r: 26 }];
+  const x0 = spot ? condAt(spot, Date.now()) : null;
+  const wind = x0 ? (() => { const rel = ((x0.wd + 180 - (spot.facing || 0) + 540) % 360) - 180; return { ax: Math.sin(rel * Math.PI / 180) * Math.min(10, x0.ws) * 6, ay: -Math.cos(rel * Math.PI / 180) * Math.min(10, x0.ws) * 6 }; })() : { ax: 0, ay: 0 };
+  const st = sling = { cv, g, W, H, zs, egi: { x: sx, y: shoreY - 8, vx: 0, vy: 0 }, mode: 'idle', drag: null, trail: [], fx: [], t: 0, raf: 0, a, spot, wind, x0 };
+  const pos = e => { const r = cv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return { x: p.clientX - r.left, y: p.clientY - r.top }; };
+  const down = e => { if (st.mode === 'fly') return; if (st.mode === 'sink') { endSink(true); return; } e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) { } st.mode = 'aim'; st.egi = { x: sx, y: shoreY - 8, vx: 0, vy: 0 }; st.drag = { s: pos(e), c: pos(e) }; sfx('pull'); };
+  const move = e => { if (st.mode !== 'aim') return; e.preventDefault(); st.drag.c = pos(e); };
+  const up = e => {
+    if (st.mode !== 'aim') return; const dx = st.drag.s.x - st.drag.c.x, dy = st.drag.s.y - st.drag.c.y, L0 = Math.hypot(dx, dy);
+    if (L0 < 18) { st.mode = 'idle'; return; }
+    const p = Math.min(L0, 140) / 140, k = 900 * p / L0; st.egi.vx = dx * k; st.egi.vy = dy * k; st.mode = 'fly'; st.trail = []; st.flyT = 0; st.passed = new Set(); sfx('shot'); buzz(20);
+  };
+  cv.onpointerdown = down; cv.onpointermove = move; cv.onpointerup = up; cv.onpointercancel = () => st.mode = 'idle';
+  cv.style.touchAction = 'none';
+  let last = performance.now();
+  const loop = now => {
+    const dt = Math.min(.033, (now - last) / 1000); last = now; st.t += dt; const E = st.egi;
+    if (st.mode === 'fly') {
+      st.flyT += dt; E.vx += st.wind.ax * dt; E.vy += st.wind.ay * dt; E.x += E.vx * dt; E.y += E.vy * dt;
+      const fr = Math.pow(.32, dt); E.vx *= fr; E.vy *= fr;
+      if (E.x < 10) { E.x = 10; E.vx = -E.vx * .8; bounce(); } if (E.x > W - 10) { E.x = W - 10; E.vx = -E.vx * .8; bounce(); }
+      if (E.y < 10) { E.y = 10; E.vy = -E.vy * .8; bounce(); } if (E.y > shoreY - 8) { E.y = shoreY - 8; E.vy = -Math.abs(E.vy) * .6; }
+      st.trail.push([E.x, E.y]); if (st.trail.length > 26) st.trail.shift();
+      for (const z of st.zs) if (!st.passed.has(z.k) && Math.hypot(E.x - z.x, E.y - z.y) < z.r) { st.passed.add(z.k); st.fx.push({ x: z.x, y: z.y, t: 0, txt: z.k + ' PASS', c: col[z.k] }); sfx('tick'); }
+      if (Math.hypot(E.vx, E.vy) < 22 || st.flyT > 4) land();
+    }
+    draw(); st.raf = requestAnimationFrame(loop);
+  };
+  function bounce() { sfx('tick'); buzz(10); st.fx.push({ x: st.egi.x, y: st.egi.y, t: 0, txt: 'BOUNCE', c: '#fff' }); }
+  async function land() {
+    const E = st.egi, z = st.zs.find(z => Math.hypot(E.x - z.x, E.y - z.y) < z.r + 6);
+    a.casts = (a.casts || 0) + 1; if (z) { a.castZ = a.castZ || {}; a.castZ[z.k] = (a.castZ[z.k] || 0) + 1; }
+    lastLand = { k: z ? z.k : '', t: Date.now() };
+    st.fx.push({ x: E.x, y: E.y - 10, t: 0, txt: z ? `${z.k} 區命中！` : '落水', c: z ? '#ffd23f' : '#fff', big: !!z });
+    sfx(z ? 'hit' : 'land'); buzz(z ? [30, 40, 60] : 30);
+    await DB.put('sessions', a);
+    const hd = document.querySelector('.slingHead'); if (hd) hd.outerHTML = slingHTML(a, spot).match(/<div class="slingHead">[\s\S]*?<\/span><\/div>/)[0];
+    st.mode = 'sink'; st.sinkT0 = performance.now(); st.sinkZ = z;
+    const tip = $('slingTip'); if (tip) tip.textContent = '沉底中…線鬆掉（觸底）時點一下畫面';
+  }
+  async function endSink(touched) {
+    const secs = (performance.now() - st.sinkT0) / 1000; st.mode = 'idle';
+    const tip = $('slingTip'); if (tip) tip.textContent = '往後拉，放開拋投';
+    if (touched && st.sinkZ && spot && secs > 1.5 && secs < 60) {
+      spot.calib = spot.calib || {}; (spot.calib[st.sinkZ.k] = spot.calib[st.sinkZ.k] || []).push(+secs.toFixed(1));
+      if (spot.calib[st.sinkZ.k].length > 20) spot.calib[st.sinkZ.k].shift();
+      applyCalib(spot); await DB.put('spots', spot);
+      const m = calibDepth(spot, st.sinkZ.k); toast(`${st.sinkZ.k} 區沉底 ${secs.toFixed(1)} 秒 ≈ 水深 ${m.toFixed(1)} m（已校正攻略）`);
+    }
+  }
+  function draw() {
+    const c = st.g; c.clearRect(0, 0, W, H);
+    const sea = c.createLinearGradient(0, 0, 0, shoreY); sea.addColorStop(0, '#0d4f9e'); sea.addColorStop(1, '#2fb3ff'); c.fillStyle = sea; c.fillRect(0, 0, W, shoreY);
+    c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 2; for (let i = 0; i < 7; i++) { const y = 20 + i * 36 + Math.sin(st.t * 1.4 + i) * 4; c.beginPath(); for (let x = 0; x <= W; x += 12) c.lineTo(x, y + Math.sin(x / 30 + st.t * 2 + i) * 3); c.stroke(); }
+    c.fillStyle = '#ffd98a'; c.fillRect(0, shoreY, W, H - shoreY); c.fillStyle = '#c99a4a'; c.fillRect(0, shoreY, W, 6);
+    for (const z of st.zs) {
+      const pul = 1 + Math.sin(st.t * 4) * .06, main = z.k === pMainK;
+      c.beginPath(); c.arc(z.x, z.y, z.r * (main ? pul * 1.15 : 1), 0, 7); c.fillStyle = col[z.k] + '55'; c.fill(); c.lineWidth = main ? 5 : 3; c.strokeStyle = main ? '#ffd23f' : '#fff'; c.stroke();
+      c.font = '900 18px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 4; c.strokeStyle = '#1d2350'; c.strokeText(z.k, z.x, z.y); c.fillStyle = '#fff'; c.fillText(z.k, z.x, z.y);
+      if (z.t) { c.font = '800 10px system-ui'; c.strokeText(z.t, z.x, z.y + z.r + 9); c.fillText(z.t, z.x, z.y + z.r + 9); }
+    }
+    if (Math.hypot(st.wind.ax, st.wind.ay) > 8) { c.save(); c.translate(W - 34, 30); c.rotate(Math.atan2(st.wind.ay, st.wind.ax)); c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.moveTo(14, 0); c.lineTo(-8, -8); c.lineTo(-3, 0); c.lineTo(-8, 8); c.fill(); c.restore(); c.font = '800 10px system-ui'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText('風 ' + st.x0.ws.toFixed(0) + ' m/s', W - 34, 52); }
+    if (st.mode === 'aim') {
+      const dx = st.drag.s.x - st.drag.c.x, dy = st.drag.s.y - st.drag.c.y, L0 = Math.min(Math.hypot(dx, dy), 140), ang = Math.atan2(dy, dx);
+      c.strokeStyle = '#1d2350'; c.lineWidth = 3; c.beginPath(); c.moveTo(sx - 30, shoreY + 6); c.lineTo(st.egi.x - Math.cos(ang) * L0 * .4, st.egi.y - Math.sin(ang) * L0 * .4); c.lineTo(sx + 30, shoreY + 6); c.stroke();
+      for (let i = 1; i <= 9; i++) { const d = i * L0 * .32; c.beginPath(); c.arc(st.egi.x + Math.cos(ang) * d, st.egi.y + Math.sin(ang) * d, 5 - i * .35, 0, 7); c.fillStyle = `rgba(255,236,120,${1 - i * .09})`; c.fill(); }
+      c.save(); c.translate(st.egi.x + Math.cos(ang) * (L0 * 3 + 16), st.egi.y + Math.sin(ang) * (L0 * 3 + 16)); c.rotate(ang); c.fillStyle = '#ffd23f'; c.strokeStyle = '#1d2350'; c.lineWidth = 3; c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, -12); c.lineTo(-8, 12); c.closePath(); c.fill(); c.stroke(); c.restore();
+      c.font = '900 13px system-ui'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText('力道 ' + Math.round(L0 / 1.4) + '%', sx, shoreY + 30);
+    }
+    if (st.trail.length > 1) { c.lineCap = 'round'; for (let i = 1; i < st.trail.length; i++) { c.strokeStyle = `rgba(255,255,255,${i / st.trail.length * .7})`; c.lineWidth = i / st.trail.length * 7; c.beginPath(); c.moveTo(...st.trail[i - 1]); c.lineTo(...st.trail[i]); c.stroke(); } }
+    const E = st.egi;
+    if (st.mode === 'sink') {
+      const s = (performance.now() - st.sinkT0) / 1000; for (let i = 0; i < 3; i++) { const r = ((s * 30 + i * 14) % 42); c.beginPath(); c.arc(E.x, E.y, r, 0, 7); c.strokeStyle = `rgba(255,255,255,${1 - r / 42})`; c.lineWidth = 2; c.stroke(); }
+      c.font = '900 30px system-ui'; c.textAlign = 'center'; c.lineWidth = 6; c.strokeStyle = '#1d2350'; c.strokeText(s.toFixed(1) + ' 秒', W / 2, H / 2); c.fillStyle = '#fff'; c.fillText(s.toFixed(1) + ' 秒', W / 2, H / 2);
+      c.font = '800 13px system-ui'; c.strokeText('觸底時點一下＝自動測水深', W / 2, H / 2 + 26); c.fillText('觸底時點一下＝自動測水深', W / 2, H / 2 + 26);
+      if (s > 60) endSink(false);
+    } else { c.save(); c.translate(E.x, E.y); if (st.mode === 'fly') c.rotate(Math.atan2(E.vy, E.vx) + Math.PI / 2); egiShape(c); c.restore(); }
+    c.fillStyle = '#ff4f7b'; c.strokeStyle = '#1d2350'; c.lineWidth = 3; c.beginPath(); c.arc(sx, shoreY + 18, 11, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.font = '900 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('站', sx, shoreY + 18);
+    st.fx = st.fx.filter(f => (f.t += 1 / 60) < 1.1);
+    for (const f of st.fx) { c.globalAlpha = Math.max(0, 1 - f.t); c.font = `900 ${f.big ? 24 : 14}px system-ui`; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = '#1d2350'; c.strokeText(f.txt, f.x, f.y - f.t * 40); c.fillStyle = f.c; c.fillText(f.txt, f.x, f.y - f.t * 40); c.globalAlpha = 1; }
+  }
+  function egiShape(c) { c.fillStyle = '#ff8a3d'; c.strokeStyle = '#1d2350'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(0, 0, 6, 13, 0, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#ffd23f'; c.beginPath(); c.moveTo(-6, -4); c.lineTo(-11, 4); c.lineTo(-5, 3); c.fill(); c.beginPath(); c.moveTo(6, -4); c.lineTo(11, 4); c.lineTo(5, 3); c.fill(); c.fillStyle = '#1d2350'; c.beginPath(); c.arc(0, -8, 2, 0, 7); c.fill(); }
+  st.raf = requestAnimationFrame(loop);
+}
+/* --- 沉底秒數 → 水深校正 --- */
+const SINK_SPS = 3.3; // 標準型約 3.3 秒沉 1 m
+function calibDepth(s, k) { const a = (s.calib || {})[k]; if (!a || !a.length) return null; const m = a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)]; return m / SINK_SPS; }
+function applyCalib(s) { if (!s.plan) return; for (const z of s.plan.zones) { const m = calibDepth(s, z.k); if (m != null) { z.depthM = +m.toFixed(1); z.depth = m < 3 ? '淺' : m < 6 ? '中' : '深'; } } }
+
+/* --- 照片 --- */
+function shrinkPhoto(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 720 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', .78)); };
+    img.onerror = () => no(new Error('讀不到照片')); img.src = url;
+  });
+}
+function cardHTML(c, big) {
+  const r = rarity(c), sp = spotOf(c);
+  return `<div class="mcard f${r[0]} ${big ? 'big' : ''}" data-card="${c.id}"><div class="mcTop">${orb(c.attr, big ? 30 : 20)}<span class="mcR">${r[0]}</span></div>
+  <div class="mcImg">${c.photo ? `<img src="${c.photo}" alt="">` : SQUID(`var(--${r[4]}D)`)}</div>
+  <div class="mcStars">${'★'.repeat(STARS[r[0]])}</div><b>${esc(c.species)}${c.weight ? ' ' + (c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + 'kg' : c.weight + 'g') : ''}</b>
+  ${big ? `<span>${new Date(c.t).toLocaleDateString('zh-TW')} ${hm(new Date(c.t))}・${esc(sp && !sp.secret ? sp.name : '🥬 秘密地點')}</span><span>${esc(egiName(c.egiId))} ${esc(c.color || '')}${c.attr ? '・' + esc(c.attr[1]) : ''}${c.combo > 1 ? '・⚡' + c.combo + '連' : ''}</span>` : ''}</div>`;
+}
+function cardSheet(id) {
+  const c = S.catches.find(x => x.id === id); if (!c) return;
+  openSheet(`<div class="cardStage">${cardHTML(c, true)}</div>
+  <div class="row2"><button class="btn" data-sharecard="${c.id}">分享這張卡</button><label class="btn light">${c.photo ? '換照片' : '📸 加照片'}<input type="file" accept="image/*" data-photofor="${c.id}" hidden></label></div>
+  <button class="btn pink" data-delcatch="${c.id}">刪除這筆</button><button class="btn ghost" data-close>關閉</button>`);
+}
+
+/* --- 戰績圖卡（canvas → 分享） --- */
+async function shareImage(cv, name, title) {
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png')), file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('已下載圖片');
+}
+function cvBase(w, h, top, bot) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, top); bg.addColorStop(1, bot); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.save(); g.translate(w / 2, h * .36); g.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 18; i++) { g.rotate(Math.PI / 9); g.beginPath(); g.moveTo(0, 0); g.lineTo(-60, -h); g.lineTo(60, -h); g.fill(); } g.restore();
+  return [cv, g];
+}
+function txt(g, s, x, y, size, fill = '#fff', stroke = '#1d2350', align = 'center') { g.font = `900 ${size}px "PingFang TC","Noto Sans TC",system-ui`; g.textAlign = align; g.textBaseline = 'middle'; g.lineJoin = 'round'; if (stroke) { g.lineWidth = size / 5; g.strokeStyle = stroke; g.strokeText(s, x, y); } g.fillStyle = fill; g.fillText(s, x, y); }
+function rrect(g, x, y, w, h, r, fill, stroke = '#1d2350', lw = 8) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); }
+const loadImg = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+function squidImg(col) { const svg = SQUID(col).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '); return loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)); }
+function stageRank(sid) {
+  const cs = S.catches.filter(c => c.sessionId === sid), s = S.sessions.find(x => x.id === sid), best = cs.reduce((m, c) => Math.max(m, c.weight || 0), 0);
+  return cs.length >= 3 || best >= 700 ? 'S' : cs.length ? 'A' : (s.casts || 0) >= 40 || (s.ev || []).length ? 'B' : 'C';
+}
+async function sessionCard(sid, hide) {
+  const s = S.sessions.find(x => x.id === sid), sp = S.spots.find(x => x.id === s.spotId), cs = S.catches.filter(c => c.sessionId === sid).sort((a, b) => (b.weight || 0) - (a.weight || 0));
+  const rank = stageRank(sid), [cv, g] = cvBase(1080, 1350, '#3fb6ff', '#d7f4ff'), d = new Date(s.start);
+  txt(g, 'STAGE CLEAR!', 540, 120, 96, '#ffd23f');
+  txt(g, `${d.getMonth() + 1}/${d.getDate()}・${hide || !sp || sp.secret ? '🥬 秘密釣場' : sp.name}`, 540, 215, 46);
+  rrect(g, 420, 260, 240, 240, 48, { S: '#ffd23f', A: '#ff4f7b', B: '#2f9bff', C: '#9aa6d6' }[rank]); txt(g, rank, 540, 385, 190);
+  const top = cs[0];
+  if (top) {
+    rrect(g, 90, 540, 900, 420, 50, '#fff');
+    const im = top.photo ? await loadImg(top.photo) : await squidImg(`#${{ N: '1677d9', R: '0c9e70', SR: '6b45ff', SSR: 'd48a00' }[rarity(top)[0]]}`);
+    if (im) { g.save(); g.beginPath(); g.roundRect(120, 570, 360, 360, 36); g.clip(); const k = Math.max(360 / im.width, 360 / im.height); g.drawImage(im, 300 - im.width * k / 2, 750 - im.height * k / 2, im.width * k, im.height * k); g.restore(); }
+    txt(g, '本場 MVP', 740, 600, 40, '#1d2350', null); txt(g, rarity(top)[0], 740, 690, 90, '#ffd23f');
+    txt(g, '★'.repeat(STARS[rarity(top)[0]]), 740, 780, 52, '#ffb000', '#1d2350');
+    txt(g, `${top.species} ${top.weight ? (top.weight >= 1000 ? (top.weight / 1000).toFixed(2) + ' kg' : top.weight + ' g') : ''}`, 740, 860, 48, '#1d2350', null);
+    if (top.attr) txt(g, top.attr[1], 740, 920, 34, '#5d6797', null);
+  } else { rrect(g, 90, 540, 900, 420, 50, '#fff'); txt(g, '空軍也是一種修行', 540, 700, 64, '#1d2350', null); txt(g, `拋投 ${s.casts || 0} 次・${((s.end || Date.now()) - s.start) / 3600e3 >= 1 ? (((s.end || Date.now()) - s.start) / 3600e3).toFixed(1) + ' 小時' : '短場'}`, 540, 800, 44, '#5d6797', null); }
+  const stats = [['釣獲', cs.length + ' 隻'], ['拋投', (s.casts || 0) + ' 投'], ['特殊', (s.ev || []).length + ' 件']];
+  stats.forEach(([k, v], i) => { rrect(g, 90 + i * 310, 1000, 280, 160, 36, '#fff'); txt(g, k, 230 + i * 310, 1045, 34, '#5d6797', null); txt(g, v, 230 + i * 310, 1110, 54, '#1d2350', null); });
+  const ev = (s.ev || []).map(e => (SPECIAL.find(x => x[0] === e.k) || [])[1]).filter(Boolean).slice(0, 12).join(' ');
+  if (ev) txt(g, ev, 540, 1215, 50, '#fff', null);
+  const L0 = level(xpTotal()); txt(g, `Lv.${L0.lv} ${L0.title}・木蝦攻略`, 540, 1290, 36);
+  await shareImage(cv, 'egi-stage.png', '今晚戰果');
+}
+async function catchCardImg(id) {
+  const c = S.catches.find(x => x.id === id), r = rarity(c), sp = spotOf(c), [cv, g] = cvBase(1080, 1350, { N: '#3fa9ff', R: '#2bd99f', SR: '#8a6bff', SSR: '#ff8a3d' }[r[0]], '#fff7c8');
+  rrect(g, 90, 90, 900, 1170, 60, '#fff', '#1d2350', 12); rrect(g, 110, 110, 860, 1130, 48, 'rgba(0,0,0,0)', { N: '#3fa9ff', R: '#2bd99f', SR: '#8a6bff', SSR: '#ffc300' }[r[0]], 16);
+  txt(g, r[0], 230, 200, 110, '#ffd23f'); txt(g, '★'.repeat(STARS[r[0]]), 680, 200, 70, '#ffb000');
+  const im = c.photo ? await loadImg(c.photo) : await squidImg('#1677d9');
+  if (im) { g.save(); g.beginPath(); g.roundRect(170, 290, 740, 640, 40); g.clip(); g.fillStyle = '#eaf6ff'; g.fillRect(170, 290, 740, 640); const k = c.photo ? Math.max(740 / im.width, 640 / im.height) : 3.2; g.drawImage(im, 540 - im.width * k / 2, 610 - im.height * k / 2, im.width * k, im.height * k); g.restore(); }
+  txt(g, `${c.species}${c.weight ? '・' + (c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g') : ''}`, 540, 1010, 76, '#1d2350', null);
+  txt(g, `${c.attr ? c.attr[1] + '・' : ''}${new Date(c.t).toLocaleDateString('zh-TW')}${sp && !sp.secret ? '・' + sp.name : ''}`, 540, 1100, 40, '#5d6797', null);
+  txt(g, `${egiName(c.egiId)} ${c.color || ''}`, 540, 1170, 40, '#5d6797', null);
+  await shareImage(cv, 'egi-card.png', '我的釣獲卡');
+}
+function stageClear(sid) {
+  const s = S.sessions.find(x => x.id === sid), rank = stageRank(sid), cs = S.catches.filter(c => c.sessionId === sid), sp = S.spots.find(x => x.id === s.spotId);
+  const el = document.createElement('div'); el.className = 'reveal rClear';
+  el.innerHTML = `<div class="rays"></div><div class="rvIn"><div class="clearT">STAGE CLEAR!</div><div class="rankBig r${rank}">${rank}</div>
+  <div class="clrGrid"><div><small>釣獲</small><b>${cs.length}</b></div><div><small>拋投</small><b>${s.casts || 0}</b></div><div><small>特殊</small><b>${(s.ev || []).length}</b></div><div><small>時間</small><b>${((s.end - s.start) / 3600e3).toFixed(1)}h</b></div></div>
+  ${cs.length ? `<div class="clrCards">${cs.slice(0, 4).map(c => cardHTML(c)).join('')}</div>` : `<div class="rvS">${(s.casts || 0) >= 40 ? '拋了這麼多，下次一定中！' : '空軍也有經驗值，紀錄會讓推薦更準'}</div>`}
+  <label class="chkRow" style="justify-content:center;color:#fff"><input type="checkbox" id="hideSpot" ${sp && sp.secret ? 'checked' : ''}> 分享時隱藏釣場名稱</label>
+  <button class="btn" id="shareStage" data-sid="${sid}">分享戰績圖</button><div class="rvTap" data-x>點空白處關閉</div></div>`;
+  document.body.appendChild(el); requestAnimationFrame(() => el.classList.add('on')); sfx('win'); buzz([60, 40, 60, 40, 120]);
+  el.onclick = e => { if (e.target.closest('#shareStage')) return sessionCard(sid, $('hideSpot').checked); if (e.target.closest('label')) return; el.classList.remove('on'); setTimeout(() => el.remove(), 250); };
+}
+
+/* --- 行事曆提醒（.ics，iPhone 會詢問加入行事曆，含 30 分鐘前提醒） --- */
+async function icsFor(spotId) {
+  const s = S.spots.find(x => x.id === spotId), hs = hourly(s), g = golden(hs); if (!g) return toast('這個時段沒有黃金時段');
+  const a = hs[g.s].t, b = hs[g.e].t + 3600e3, f = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const T = tactics(s, null, hs, g, g.s), main = T && T.main ? `主攻 ${T.main.z.k} 區 ${T.main.z.t}・${T.main.rig.egi}・${T.color.c}` : '';
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//egi//TW', 'BEGIN:VEVENT', `UID:${uid()}@egi`, `DTSTAMP:${f(Date.now())}`, `DTSTART:${f(a)}`, `DTEND:${f(b)}`,
+    `SUMMARY:🦑 黃金時段・${s.secret ? '秘密釣場' : s.name}`, `LOCATION:${s.lat},${s.lon}`, `DESCRIPTION:${main.replace(/[,;]/g, ' ')}\\n出門前再看一次浪況與氣象署特報`,
+    'BEGIN:VALARM', 'TRIGGER:-PT90M', 'ACTION:DISPLAY', 'DESCRIPTION:準備出門釣軟絲', 'END:VALARM', 'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:黃金時段 30 分鐘後開始', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const file = new File([ics], 'egi-golden.ics', { type: 'text/calendar' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: '黃金時段提醒' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const u = URL.createObjectURL(file), el = document.createElement('a'); el.href = u; el.download = 'egi-golden.ics'; el.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  toast('已產生行事曆檔，打開它就能加入提醒');
+}
+
+/* --- 狀態列（Rank、XP、連勝、獎盃） --- */
+function statusBar() {
+  const L0 = level(xpTotal()), st = weekStreak(), tro = earned().length;
+  return `<div class="sBar"><div class="sRank"><small>RANK</small><b>${L0.lv}</b></div><div class="sMid"><b>${esc(L0.title)}</b><div class="sXp"><i style="width:${Math.min(100, L0.cur / L0.need * 100)}%"></i><span>${L0.cur}/${L0.need}</span></div></div><div class="sPill">🔥${st.n}</div><div class="sPill">🏆${tro}</div></div>`;
+}
+
+/* --- 事件 --- */
+document.body.addEventListener('click', async e => {
+  const t = e.target.closest('button,[data-card]'); if (!t) return; const d = t.dataset;
+  if (t.id === 'spBtn') return specialSheet();
+  if (d.sp) return addSpecial(d.sp);
+  if (d.card) return cardSheet(d.card);
+  if (d.sharecard) return catchCardImg(d.sharecard);
+  if (d.sharesess) return sessionCard(d.sharesess, S.spots.find(x => x.id === (S.sessions.find(y => y.id === d.sharesess) || {}).spotId)?.secret);
+  if (d.ics) return icsFor(d.ics);
+  if (t.id === 'sfxTog2') { S.opts.sfx = S.opts.sfx === false; await saveOpts(); $('sfxTog').classList.toggle('on', S.opts.sfx !== false); if (S.opts.sfx) sfx('win'); return; }
+  if (t.id === 'gpsStand') {
+    if (!navigator.geolocation) return toast('無法定位'); toast('定位中…');
+    navigator.geolocation.getCurrentPosition(async p => { const s = pSpot, pl = JSON.parse(JSON.stringify(plan(s))); pl.stand = { lat: p.coords.latitude, lon: p.coords.longitude }; pl.confirmed = true; pl.zones.forEach(z => { z.dist = Math.round(distM(pl.stand, z)); z.brg = Math.round(brg(pl.stand, z)); }); s.plan = pl; await DB.put('spots', s); renderPlan(s, null); pMap.setView([pl.stand.lat, pl.stand.lon], 18); toast(`站位已設在你的位置（精度 ±${Math.round(p.coords.accuracy)} m）`); }, () => toast('定位失敗，請允許位置權限'), { enableHighAccuracy: true, timeout: 15000 });
+    return;
+  }
+});
+document.body.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.id === 'cPhoto' && el.files[0]) { try { F.photo = await shrinkPhoto(el.files[0]); const pv = $('cPhotoPv'); if (pv) pv.innerHTML = `<img src="${F.photo}" alt="">`; } catch (err) { toast(err.message); } }
+  if (el.dataset.photofor && el.files[0]) { const c = S.catches.find(x => x.id === el.dataset.photofor); try { c.photo = await shrinkPhoto(el.files[0]); await DB.put('catches', c); cardSheet(c.id); toast('照片已加到卡片'); } catch (err) { toast(err.message); } }
+});
+const distM = (a, b) => { const R = 6371000, la = (b.lat - a.lat) * Math.PI / 180, lo = (b.lon - a.lon) * Math.PI / 180 * Math.cos(a.lat * Math.PI / 180); return R * Math.hypot(la, lo); };
+
+ACH.push(...FUN_ACH);
 addEventListener('hashchange', () => show(cur()));
 addEventListener('resize', () => { if (S.view === 'today' && S.fc) { const b = ranked().find(x => !x.r.gate); if (b) drawTide($('tideSvg'), b.s); } });
 
