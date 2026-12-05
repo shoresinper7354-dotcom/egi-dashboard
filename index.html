@@ -11,31 +11,36 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/style.css">
 <title>木蝦攻略</title>
 </head>
 <body>
-<main>
-<div id="boot" class="card soft">載入中…</div>
+<div id="boot" class="bootMsg">載入中…</div>
 
 <!-- 今天 -->
 <section class="view" id="v-today">
-  <div class="top"><div><div class="hello" id="hello"></div><h1>去哪釣？</h1></div><button class="round" id="refresh" aria-label="更新預報">↻</button></div>
-  <div class="chips" id="dayChips"></div>
-  <div class="chips" id="timeChips"></div>
-  <div id="answer"></div>
-  <div id="others"></div>
-  <p class="foot" id="fcInfo"></p>
+  <header class="hero" id="hero"></header>
+  <button class="round heroBtn" id="refresh" aria-label="更新預報">↻</button>
+  <main>
+    <div class="chips" id="dayChips"></div>
+    <div id="todayBody"></div>
+  </main>
+</section>
+
+<!-- 地圖 -->
+<section class="view" id="v-map">
+  <div id="bigMap"></div>
+  <div class="mapTop"><div class="mapTitle">釣場地圖</div><div><button class="fab" id="mapLayer" aria-label="切換衛星或地圖"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button><button class="fab" id="mapLocate" aria-label="我的位置"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div></div>
+  <div id="mapCard" class="mapCard"></div>
 </section>
 
 <!-- 記錄 -->
-<section class="view" id="v-log">
-  <div id="logBody"></div>
-</section>
+<section class="view" id="v-log"><main id="logBody"></main></section>
 
 <!-- 我的 -->
-<section class="view" id="v-me">
-  <h1>我的</h1>
+<section class="view" id="v-me"><main>
+  <h1 class="pageH">我的</h1>
   <div id="meStats"></div>
   <div id="meInsight"></div>
   <h2>出釣紀錄</h2>
@@ -47,12 +52,15 @@
     <button class="li" data-open="key"><span class="dotc sky"></span>氣象署潮汐金鑰<i>›</i></button>
     <button class="li" data-open="backup"><span class="dotc lav"></span>備份與還原<i>›</i></button>
   </div>
-  <p class="foot">資料只存在這支 iPhone。分數是規則判斷的相對比較，不是中魚機率；出門前仍請查氣象署特報，到場先觀察浪況。</p>
-</section>
-</main>
+  <p class="foot">資料只存在這支 iPhone。指數是規則判斷的相對比較，不是中魚機率；出門前仍請查氣象署特報，到場先觀察浪況。衛星影像：Esri World Imagery；地圖：© OpenStreetMap。</p>
+</main></section>
+
+<!-- 釣場攻略頁 -->
+<div id="page" class="page"></div>
 
 <nav class="tab">
-  <a href="#today" data-k="today"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fffdf9"/></svg>今天</a>
+  <a href="#today" data-k="today"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>今天</a>
+  <a href="#map" data-k="map"><svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 3v15M15 6v15" stroke="currentColor" stroke-width="2"/></svg>地圖</a>
   <a href="#log" data-k="log" class="mid"><span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>記錄</a>
   <a href="#me" data-k="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c1-4.5 4.5-7 8-7s7 2.5 8 7z" fill="currentColor"/></svg>我的</a>
 </nav>
@@ -62,6 +70,7 @@
 <div id="toast" role="status"><span id="toastMsg"></span><button id="toastAct"></button></div>
 
 <script src="vendor/suncalc.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
 <script src="js/data.js"></script>
 <script src="js/core.js"></script>
 <script src="js/ui.js"></script>

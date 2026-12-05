@@ -3,104 +3,271 @@
 const { winStart, sig, $, esc, pad, ymd, hm, uid, dirName, DB, S, load, saveOpts, addDays, fetchForecast, hoursOf, windowIdx, tideExtremes, tideAt, moonInfo, summarize, score, exportData, importData } = window.Core;
 const MAC = ['mint', 'sky', 'lav', 'peach', 'lemon', 'pink'];
 const gmap = s => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.lat + ',' + s.lon);
+const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const grade = v => v >= 75 ? 'mint' : v >= 60 ? 'lemon' : v >= 45 ? 'peach' : 'pink';
+const gradeTxt = v => v >= 75 ? '很適合' : v >= 60 ? '可以去' : v >= 45 ? '普通' : '不建議';
+const rel = (wd, facing) => { if (wd == null) return ''; const d = Math.abs(((wd - facing) % 360 + 540) % 360 - 180); return d < 50 ? '向岸風' : d > 130 ? '離岸風' : '側風'; };
 
-/* ---------- toast（可復原） ---------- */
+/* ---------- icons ---------- */
+const I = {
+  wind: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  wave: '<path d="M2 12c2.5 0 2.5-3 5-3s2.5 3 5 3 2.5-3 5-3 2.5 3 5 3M2 18c2.5 0 2.5-3 5-3s2.5 3 5 3 2.5-3 5-3 2.5 3 5 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  tide: '<path d="M12 3v14M7 12l5 5 5-5M3 21h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  moon: '<path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z" fill="currentColor"/>',
+  temp: '<path d="M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0z" fill="none" stroke="currentColor" stroke-width="2"/>',
+  rain: '<path d="M7 15a5 5 0 1 1 9.6-2H17a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 1 0-7z" fill="currentColor" opacity=".35"/><path d="M8 21l1-2M12 21l1-2M16 21l1-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  pin: '<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fffdf9"/>',
+  nav: '<path d="M3 11l18-8-8 18-2-8z" fill="currentColor"/>',
+  back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'
+};
+const ic = (n, s = 20) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${I[n]}</svg>`;
+const arrow = (deg, s = 18, col = 'currentColor') => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" style="transform:rotate(${deg}deg)"><path d="M12 3l6 14-6-3-6 3z" fill="${col}"/></svg>`;
+
+/* ---------- toast / sheet / page ---------- */
 function toast(msg, act, fn) {
   $('toastMsg').textContent = msg; $('toastAct').textContent = act || '';
   $('toastAct').onclick = () => { $('toast').classList.remove('on'); fn && fn(); };
   $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), act ? 5000 : 2400);
 }
-
-/* ---------- 底部選單 ---------- */
 function openSheet(html, onBind) { $('sheetBody').innerHTML = html; $('sheet').classList.add('on'); $('sheetBg').classList.add('on'); $('sheet').scrollTop = 0; onBind && onBind($('sheetBody')); }
 function closeSheet() { $('sheet').classList.remove('on'); $('sheetBg').classList.remove('on'); }
 $('sheetBg').onclick = closeSheet;
 
-/* ---------- 時段選擇 ---------- */
+/* ---------- time windows ---------- */
 const DAYS = [['今天', 0], ['明天', 1], ['後天', 2]];
 const TIMES = [['傍晚', 16, 4], ['前半夜', 18, 6], ['整晚', 17, 10], ['後半夜', 0, 6], ['清晨', 4, 4]];
 function dayOffset() { const d0 = new Date(ymd(new Date()) + 'T12:00'), d1 = new Date(S.opts.date + 'T12:00'); return Math.round((d1 - d0) / 864e5); }
 function curTime() { return TIMES.find(t => t[1] === S.opts.start && t[2] === S.opts.hours) || TIMES[2]; }
 
-/* ---------- 今天 ---------- */
-function rToday() {
-  const h = new Date().getHours();
-  $('hello').textContent = (h < 11 ? '早安' : h < 17 ? '午安' : '晚安') + '・' + new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' });
-  const off = dayOffset();
-  $('dayChips').innerHTML = DAYS.map(([n, o]) => `<button class="chip ${o === off ? 'on' : ''}" data-day="${o}">${n}</button>`).join('');
-  const ct = curTime();
-  $('timeChips').innerHTML = TIMES.map(t => `<button class="chip ${t === ct ? 'on' : ''}" data-time="${t[0]}">${t[0]}</button>`).join('');
-  if (!S.fc) { $('answer').innerHTML = `<div class="card soft">還沒有預報資料，按右上角 ↻ 更新。</div>`; $('others').innerHTML = ''; return; }
-  const src = S.fc.cwa && !S.fc.cwa.error ? '潮汐：氣象署' : '潮汐：模式推估';
-  $('fcInfo').textContent = `預報更新於 ${new Date(S.fc.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}・${src}${S.fc.cwa && S.fc.cwa.error ? '（氣象署失敗：' + S.fc.cwa.error + '）' : ''}`;
-  const list = S.spots.filter(s => s.enabled).map(s => ({ s, r: score(s) })).filter(x => x.r).sort((a, b) => b.r.total - a.r.total);
-  const ok = list.filter(x => !x.r.gate), bad = list.filter(x => x.r.gate);
-  if (!ok.length) {
-    $('answer').innerHTML = `<div class="ans no"><span class="badge">✕ 建議不要去</span><div class="where">今天休息</div><div class="why">所有釣場都沒通過安全門檻。</div></div>`;
-  } else {
-    const b = ok[0], c = b.r.c, cls = b.r.total >= 70 ? 'go' : b.r.total >= 55 ? 'wait' : 'no';
-    const lab = { go: '✓ 可以出釣', wait: '! 謹慎出釣', no: '✕ 不太建議' }[cls];
-    $('answer').innerHTML = `<div class="ans ${cls}"><span class="badge">${lab}・${b.r.total} 分</span>
-      <div class="where">${esc(b.s.name)}</div><div class="why">${esc(reason(b))}</div>
-      <div class="tiles">
-        <div class="tile"><span>浪（近岸推估）</span><b>${c.effHs != null ? c.effHs.toFixed(1) + ' m' : '—'}</b></div>
-        <div class="tile"><span>風</span><b>${dirName(c.wd)} ${c.ws != null ? (c.ws < 3 ? c.ws.toFixed(1) : c.ws.toFixed(0)) : '—'} m/s</b></div>
-        <div class="tile"><span>潮汐</span><b>${esc(tideLine(b.s))}</b></div>
-        <div class="tile"><span>月光</span><b>${Math.round(c.illum * 100)}%${c.moonLight < .05 ? ' 暗' : ''}</b></div>
-      </div>
-      <div class="fig"><svg id="miniTide" aria-label="潮汐曲線"></svg></div>
-      <div class="row2"><a class="btn" href="${gmap(b.s)}">導航</a><button class="btn light" data-spot="${b.s.id}">詳細</button></div></div>`;
-    requestAnimationFrame(() => drawTide($('miniTide'), b.s));
-  }
-  const rest = ok.slice(1);
-  $('others').innerHTML = (rest.length ? `<h2>其他選擇</h2><div class="list">${rest.slice(0, 4).map((x, i) => li(x, i)).join('')}${rest.length > 4 ? `<div id="moreList" hidden>${rest.slice(4).map((x, i) => li(x, i + 4)).join('')}</div><button class="more" data-more="moreList">再看 ${rest.length - 4} 個</button>` : ''}</div>` : '')
-    + (bad.length ? `<h2>今天不建議（${bad.length}）</h2><div class="list">${bad.map(x => `<button class="li" data-spot="${x.s.id}"><span class="num pink">✕</span><span class="nm">${esc(x.s.name)}<small>${esc(x.r.reasons[0] || '')}</small></span><i>›</i></button>`).join('')}</div>` : '');
+/* ---------- per-hour activity index ---------- */
+function hourly(spot) {
+  const fc = S.fc && S.fc.by[spot.id]; if (!fc) return [];
+  const ts = hoursOf(fc), idx = windowIdx(fc), tide = tideExtremes(spot);
+  const sun = SunCalc.getTimes(new Date(S.opts.date + 'T12:00'), spot.lat, spot.lon), sun2 = SunCalc.getTimes(new Date(addDays(S.opts.date, 1) + 'T12:00'), spot.lat, spot.lon);
+  const rate = t => { const a = tideAt(tide.ex, t - 1800e3).h, b = tideAt(tide.ex, t + 1800e3).h; return a == null || b == null ? null : b - a; };
+  const rates = ts.map(rate).filter(v => v != null).map(Math.abs), rmax = Math.max(1, ...rates);
+  return idx.map(i => {
+    const t = ts[i], m = moonInfo(spot, t), light = m.up ? m.illum : 0;
+    const twi = [sun.sunset, sun2.sunrise, sun.sunrise].some(x => x && Math.abs(t - x.getTime()) < 75 * 60e3);
+    const r = rate(t), move = r == null ? .5 : Math.abs(r) / rmax;
+    const ws = fc.w.wind_speed_10m[i] || 0, wd = fc.w.wind_direction_10m[i], hs = fc.m.wave_height[i] || 0, wdir = fc.m.wave_direction[i];
+    const on = wd == null ? 0 : Math.max(0, Math.cos(Math.abs(((wd - spot.facing) % 360 + 540) % 360 - 180) * Math.PI / 180));
+    const ex = wdir == null ? 1 : Math.max(0, Math.cos(Math.abs(((wdir - spot.facing) % 360 + 540) % 360 - 180) * Math.PI / 180));
+    const eff = hs * (0.25 + 0.75 * ex) * (spot.type === '漁港' ? .85 : 1);
+    const windP = Math.min(1, ws * (0.4 + 0.6 * on) / 8), waveP = Math.min(1, eff / spot.maxHs);
+    let v = 100 * (0.25 * (1 - 0.6 * light) + (twi ? .1 : 0) + 0.3 * move + 0.175 * (1 - windP) + 0.175 * (1 - waveP));
+    if (eff > spot.maxHs || (fc.w.wind_gusts_10m[i] || 0) > spot.maxGust) v = 0;
+    return { t, v: Math.round(Math.min(100, v)), ws, wd, hs: eff, rising: r != null && r > 0, twi };
+  });
 }
-const li = ({ s, r }, i) => `<button class="li" data-spot="${s.id}"><span class="num ${MAC[i % MAC.length]}">${r.total}</span><span class="nm">${esc(s.name)}<small>${esc(reason({ s, r }))}</small></span><i>›</i></button>`;
+function golden(hs) {
+  let best = null, cur = null;
+  hs.forEach((h, i) => { if (h.v >= 65) { cur = cur ? { ...cur, e: i } : { s: i, e: i }; if (!best || (cur.e - cur.s) > (best.e - best.s) || ((cur.e - cur.s) === (best.e - best.s) && hs[cur.s].v > hs[best.s].v)) best = { ...cur }; } else cur = null; });
+  if (!best && hs.length) { const m = hs.reduce((a, b, i) => b.v > hs[a].v ? i : a, 0); best = { s: m, e: m }; }
+  return best;
+}
+
+/* ---------- hero scene ---------- */
+function moonPath(cx, cy, r, illum, waxing) {
+  const k = 1 - 2 * illum, sweep = waxing ? 1 : 0;
+  return `M${cx},${cy - r} A${r},${r} 0 1,${sweep} ${cx},${cy + r} A${Math.abs(k) * r},${r} 0 1,${k > 0 ? sweep : 1 - sweep} ${cx},${cy - r}Z`;
+}
+function heroSvg(illum, waxing, night) {
+  const stars = night ? Array.from({ length: 22 }, (_, i) => `<circle cx="${(i * 73) % 390}" cy="${(i * 37) % 120 + 8}" r="${i % 3 ? 1.2 : 1.8}" fill="#fff" opacity="${.5 + (i % 4) / 8}"/>`).join('') : '';
+  return `<svg viewBox="0 0 390 230" preserveAspectRatio="xMidYMid slice" class="scene" aria-hidden="true">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${night ? '#8f86c9' : '#bfe0f4'}"/><stop offset=".65" stop-color="${night ? '#d9c3ec' : '#fde3cf'}"/><stop offset="1" stop-color="#fad6bd"/></linearGradient></defs>
+  <rect width="390" height="230" fill="url(#sky)"/>${stars}
+  <circle cx="236" cy="44" r="25" fill="#fff" opacity=".18"/>
+  <circle cx="236" cy="44" r="17" fill="#6f679f" opacity="${night ? .45 : .15}"/>
+  <path d="${moonPath(236, 44, 17, Math.max(.02, illum), waxing)}" fill="#fff8e6"/>
+  <path d="M0 150 Q40 138 80 150 T160 150 T240 150 T320 150 T400 150 V230 H0Z" fill="#cbe3f4"/>
+  <path d="M0 168 Q45 156 90 168 T180 168 T270 168 T360 168 T450 168 V230 H0Z" fill="#c4e8d8"/>
+  <path d="M0 190 Q50 178 100 190 T200 190 T300 190 T400 190 V230 H0Z" fill="#faf6ef"/></svg>`;
+}
+function ring(v, size = 92) {
+  const r = size / 2 - 8, c = 2 * Math.PI * r;
+  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="ring"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="rgba(255,253,249,.7)" stroke="rgba(255,253,249,.55)" stroke-width="9"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--${grade(v)}D)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * v / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/><text x="50%" y="52%" text-anchor="middle" dominant-baseline="middle" font-size="${size * .3}" font-weight="900" fill="#3b3432">${v}</text></svg>`;
+}
+function thumb(s, z = 16) {
+  const n = 2 ** z, xf = (s.lon + 180) / 360 * n, lr = s.lat * Math.PI / 180, yf = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
+  const x = Math.floor(xf), y = Math.floor(yf), px = (xf - x) * 256, py = (yf - y) * 256;
+  return `background-image:url(https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x});background-position:calc(50% - ${(px - 128).toFixed(0)}px) calc(50% - ${(py - 128).toFixed(0)}px)`;
+}
+
+/* ---------- 今天 ---------- */
+function ranked() { return S.spots.filter(s => s.enabled).map(s => ({ s, r: score(s) })).filter(x => x.r).sort((a, b) => b.r.total - a.r.total); }
+function rToday() {
+  const off = dayOffset(), ct = curTime();
+  $('dayChips').innerHTML = DAYS.map(([n, o]) => `<button class="chip ${o === off ? 'on' : ''}" data-day="${o}">${n}</button>`).join('') + '<span class="sep"></span>' + TIMES.map(t => `<button class="chip ${t === ct ? 'on' : ''}" data-time="${t[0]}">${t[0]}</button>`).join('');
+  const list = S.fc ? ranked() : [], ok = list.filter(x => !x.r.gate), bad = list.filter(x => x.r.gate);
+  const b = ok[0], st = winStart(), night = S.opts.start >= 16 || S.opts.start < 5;
+  const anySpot = b ? b.s : S.spots[0];
+  const il = SunCalc.getMoonIllumination(new Date(st + 3 * 3600e3));
+  const dLabel = new Date(st).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' });
+  $('hero').innerHTML = `${heroSvg(il.fraction, il.phase < .5, night)}
+  <div class="heroTxt"><div class="eyebrow">${esc(dLabel)}・${esc(ct[0])}</div>
+  <div class="verdict">${!S.fc ? '更新中…' : b ? gradeTxt(b.r.total) : '今天休息'}</div>
+  <div class="heroSub">${b ? '首選 ' + esc(b.s.name) : S.fc ? '所有釣場都沒通過安全門檻' : ''}</div></div>
+  ${b ? `<div class="heroRing">${ring(b.r.total)}<span>出釣指數</span></div>` : ''}`;
+  if (!S.fc) { $('todayBody').innerHTML = ''; return; }
+  if (!b) { $('todayBody').innerHTML = badList(bad); return; }
+  const c = b.r.c, hs = hourly(b.s), g = golden(hs);
+  const tide = tideExtremes(b.s), exs = tide.ex.filter(e => e.t >= st - 2 * 3600e3 && e.t <= st + (S.opts.hours + 2) * 3600e3);
+  const mt = SunCalc.getMoonTimes(new Date(st), b.s.lat, b.s.lon), mt2 = SunCalc.getMoonTimes(new Date(st + 864e5), b.s.lat, b.s.lon);
+  const nowTide = tideAt(tide.ex, Math.max(Date.now(), st));
+  $('todayBody').innerHTML = `
+  <button class="best" data-page="${b.s.id}"><div class="bThumb" style="${thumb(b.s)}"><span class="pinDot">${ic('pin', 22)}</span></div>
+    <div class="bInfo"><div class="tag ${grade(b.r.total)}">最佳去處</div><div class="bName">${esc(b.s.name)}</div><div class="bWhy">${esc(reason(b))}</div><div class="bGo">查看釣場地圖與攻略區 ›</div></div></button>
+  ${g ? `<div class="gold"><div><div class="eyebrow dark">黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
+  <div class="panel"><div class="pHead">${ic('wave', 18)} 每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8b807b')}<span class="hS">${h.ws < 3 ? h.ws.toFixed(1) : h.ws.toFixed(0)}<small>m/s</small></span><span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>
+  <div class="widgets">
+    <div class="w"><div class="wH">${ic('wind', 16)} 風</div><div class="compass"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#efe7dc" stroke-width="2"/>${[0, 90, 180, 270].map((d, k) => `<text x="${50 + 36 * Math.sin(d * Math.PI / 180)}" y="${50 - 36 * Math.cos(d * Math.PI / 180) + 4}" font-size="10" text-anchor="middle" fill="#8b807b" font-weight="700">${'北東南西'[k]}</text>`).join('')}<g transform="rotate(${(c.wd ?? 0) + 180} 50 50)"><path d="M50 22 l10 20 h-6 v30 h-8 v-30 h-6z" fill="#2f6f9c"/></g><circle cx="50" cy="50" r="5" fill="#fffdf9" stroke="#2f6f9c" stroke-width="2"/></svg></div><div class="wBig sm" style="text-align:center">${c.ws.toFixed(1)}<small>m/s</small></div><div class="wF">${dirName(c.wd)}風・陣風 ${c.gust.toFixed(0)}・<b>${rel(c.wd, b.s.facing)}</b></div></div>
+    <div class="w"><div class="wH">${ic('wave', 16)} 浪</div><div class="wBig">${c.effHs.toFixed(1)}<small>m</small></div><div class="gauge"><i style="width:${Math.min(100, c.effHs / b.s.maxHs * 100)}%;background:var(--${c.effHs / b.s.maxHs > .8 ? 'pinkD' : c.effHs / b.s.maxHs > .5 ? 'lemonD' : 'mintD'})"></i></div><div class="wF">近岸推估・上限 ${b.s.maxHs} m<br>外海 ${c.hs.toFixed(1)} m ${arrow((c.wdir ?? 0) + 180, 13, '#8b807b')} ${dirName(c.wdir)}・${c.tp.toFixed(0)} 秒</div></div>
+    <div class="w wide"><div class="wH">${ic('tide', 16)} 潮汐・${tide.src === 'cwa' ? '氣象署' : '模式推估'}<span class="pill">${esc(nowTide.phase)}</span></div><div class="tideFig"><svg id="tideSvg"></svg></div><div class="exRow">${exs.map(e => `<span class="${e.type === 'H' ? 'hi' : 'lo'}">${e.type === 'H' ? '滿潮' : '乾潮'}<b>${hm(new Date(e.t))}</b></span>`).join('')}</div></div>
+    <div class="w"><div class="wH">${ic('moon', 16)} 月光</div><svg viewBox="0 0 60 60" width="58" height="58" class="moonD"><circle cx="30" cy="30" r="24" fill="#8f86c9" opacity=".35"/><path d="${moonPath(30, 30, 24, Math.max(.02, il.fraction), il.phase < .5)}" fill="#f8e8a8"/></svg><div class="wBig sm">${Math.round(il.fraction * 100)}<small>%</small></div><div class="wF">月出 ${mt.rise ? hm(mt.rise) : (mt2.rise ? hm(mt2.rise) + '（隔日）' : '—')}・月落 ${mt.set ? hm(mt.set) : '—'}</div></div>
+    <div class="w"><div class="wH">${ic('temp', 16)} 水溫・天氣</div><div class="wBig">${c.sst != null ? c.sst.toFixed(1) : '—'}<small>°C</small></div><div class="wF">氣溫 ${Math.round(c.temp[0])}–${Math.round(c.temp[1])} °C<br>${ic('rain', 13)} 降雨 ${c.pop ?? '—'}%</div></div>
+  </div>
+  ${ok.length > 1 ? `<div class="secH"><h2>其他選擇</h2><a href="#map">看地圖 ›</a></div><div class="cards">${ok.slice(1).map(x => `<button class="sc" data-page="${x.s.id}"><div class="scImg" style="${thumb(x.s)}"><span class="scScore ${grade(x.r.total)}">${x.r.total}</span></div><div class="scName">${esc(x.s.name)}</div><div class="scWhy">${esc(reason(x))}</div></button>`).join('')}</div>` : ''}
+  ${badList(bad)}
+  <p class="foot">預報更新於 ${new Date(S.fc.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}・浪與水溫為外海模式值・指數為相對比較，不是中魚機率。出門前請再查氣象署特報。</p>`;
+  requestAnimationFrame(() => drawTide($('tideSvg'), b.s));
+}
+const badList = bad => bad.length ? `<div class="secH"><h2>今天不建議</h2></div><div class="list">${bad.map(x => `<button class="li" data-page="${x.s.id}"><span class="num pink">✕</span><span class="nm">${esc(x.s.name)}<small>${esc(x.r.reasons[0] || '')}</small></span><i>›</i></button>`).join('')}</div>` : '';
+function goldWhy(hs, g) {
+  const seg = hs.slice(g.s, g.e + 1), out = [];
+  if (seg.some(h => h.twi)) out.push('天色轉換');
+  out.push(seg.filter(h => h.rising).length > seg.length / 2 ? '漲潮水流' : '退潮水流');
+  if (seg.every(h => h.ws < 4)) out.push('風弱');
+  return out.join('・');
+}
 function reason({ s, r }) {
   const c = r.c, out = [];
   if (c.exposure < .35) out.push('避開浪向'); else if (c.effHs > s.maxHs * .7) out.push('浪偏大');
-  if (c.ws < 3) out.push('風弱'); else if (c.onshore > .6) out.push('迎風');
+  if (c.ws < 3) out.push('風弱'); else out.push(rel(c.wd, s.facing));
   if (c.moonLight < .05) out.push('無月光');
   if (c.tideRange != null && c.tideRange > 80) out.push('潮水動得多');
   return out.join('・') || s.area;
 }
-function tideLine(spot) {
-  const tide = tideExtremes(spot), st = winStart(), en = st + S.opts.hours * 3600e3;
-  const e = tide.ex.filter(x => x.t >= st - 3600e3 && x.t <= en).slice(0, 2);
-  return e.length ? e.map(x => (x.type === 'H' ? '滿 ' : '乾 ') + hm(new Date(x.t))).join('・') : '—';
-}
 function drawTide(svg, spot) {
   if (!svg) return; const W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
-  const fc = S.fc.by[spot.id], ts = hoursOf(fc), tide = tideExtremes(spot);
-  const st = winStart(), a = st - 2 * 3600e3, b = st + (S.opts.hours + 2) * 3600e3;
+  const tide = tideExtremes(spot), st = winStart(), a = st - 2 * 3600e3, b = st + (S.opts.hours + 2) * 3600e3;
   const pts = []; for (let t = a; t <= b; t += 600e3) { const v = tideAt(tide.ex, t).h; if (v != null) pts.push([t, v]); }
   if (pts.length < 2) { svg.innerHTML = ''; return; }
-  const lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1])) || lo + 1;
-  const x = t => 10 + (t - a) / (b - a) * (W - 20), y = v => 26 + (hi - v) / (hi - lo || 1) * (H - 42);
-  let d = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
-  let o = `<rect x="${x(st)}" y="6" width="${x(st + S.opts.hours * 3600e3) - x(st)}" height="${H - 12}" rx="10" fill="#fffdf9" opacity=".9"/>`;
-  o += `<path d="${d}" fill="none" stroke="#3b3432" stroke-width="3" stroke-linecap="round"/>`;
-  for (const e of tide.ex.filter(e => e.t > a && e.t < b && e.h != null)) {
-    const ex = Math.min(Math.max(x(e.t), 30), W - 30);
-    o += `<circle cx="${x(e.t)}" cy="${y(e.h)}" r="4.5" fill="#3b3432"/><text x="${ex}" y="${e.type === 'H' ? y(e.h) - 9 : Math.min(H - 4, y(e.h) + 18)}" font-size="12" font-weight="800" fill="#3b3432" text-anchor="middle">${e.type === 'H' ? '滿' : '乾'} ${hm(new Date(e.t))}</text>`;
-  }
-  const now = Date.now(); if (now > a && now < b) o += `<line x1="${x(now)}" x2="${x(now)}" y1="6" y2="${H - 6}" stroke="#c2566c" stroke-width="2" stroke-dasharray="3 3"/>`;
+  const lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  const x = t => (t - a) / (b - a) * W, y = v => 10 + (hi - v) / (hi - lo || 1) * (H - 20);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join('');
+  let o = `<defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb9e0" stop-opacity=".55"/><stop offset="1" stop-color="#cbe3f4" stop-opacity=".1"/></linearGradient></defs>`;
+  o += `<rect x="${x(st)}" y="0" width="${x(st + S.opts.hours * 3600e3) - x(st)}" height="${H}" rx="10" fill="#fad6bd" opacity=".35"/>`;
+  o += `<path d="${d}L${W},${H}L0,${H}Z" fill="url(#tg)"/><path d="${d}" fill="none" stroke="#2f6f9c" stroke-width="2.6" stroke-linecap="round"/>`;
+  for (const e of tide.ex.filter(e => e.t > a && e.t < b && e.h != null)) o += `<circle cx="${x(e.t)}" cy="${y(e.h)}" r="4" fill="#fffdf9" stroke="#2f6f9c" stroke-width="2.4"/>`;
+  const now = Date.now(); if (now > a && now < b) { const v = tideAt(tide.ex, now).h; o += `<line x1="${x(now)}" x2="${x(now)}" y1="0" y2="${H}" stroke="#c2566c" stroke-width="1.5" stroke-dasharray="3 3"/>${v != null ? `<circle cx="${x(now)}" cy="${y(v)}" r="5" fill="#c2566c"/>` : ''}`; }
   svg.innerHTML = o;
 }
-function spotSheet(id) {
-  const s = S.spots.find(x => x.id === id), r = score(s); if (!r) return;
-  const c = r.c, parts = [['安全', 30, 'mint'], ['海況', 25, 'sky'], ['中魚', 25, 'pink'], ['操作', 15, 'peach'], ['交通', 5, 'lav']];
-  openSheet(`<div class="sh">${esc(s.name)}</div><div class="foot" style="margin-top:0">${esc(s.area)}・${esc(s.type)}・面向${dirName(s.facing)}</div>
-  ${r.gate ? `<div class="warn">今天不建議：${r.reasons.map(esc).join('；')}</div>` : ''}
-  <div class="card">${parts.map(([n, m, col], i) => `<div class="bar"><span>${n}</span><div><i class="${col}" style="width:${r.parts[i] / m * 100}%;background:var(--${col}D)"></i></div><span>${r.parts[i]}</span></div>`).join('')}</div>
-  <div class="card"><div class="fig" style="background:var(--sky)"><svg id="sheetTide"></svg></div>
-  <div class="kv" style="margin-top:12px"><span>外海浪</span><b>${c.hs?.toFixed(1) ?? '—'} m・${dirName(c.wdir)}・${c.tp?.toFixed(0) ?? '—'} 秒</b><span>近岸推估</span><b>${c.effHs?.toFixed(1) ?? '—'} m（上限 ${s.maxHs}）</b><span>陣風</span><b>${c.gust?.toFixed(0) ?? '—'} m/s（上限 ${s.maxGust}）</b><span>氣溫</span><b>${Math.round(c.temp[0])}–${Math.round(c.temp[1])} °C</b><span>降雨機率</span><b>${c.pop ?? '—'}%</b><span>水溫（模式）</span><b>${c.sst?.toFixed(1) ?? '—'} °C</b></div></div>
-  ${s.note ? `<div class="card soft">${esc(s.note)}</div>` : ''}
-  ${r.p.sessions ? `<div class="card"><b>你的紀錄</b><div class="soft">${r.p.sessions} 場・${r.p.n} 隻・${r.p.hrs.toFixed(1)} 小時</div></div>` : ''}
-  <a class="btn" href="${gmap(s)}">導航</a><button class="btn ghost" data-close>關閉</button>`, () => requestAnimationFrame(() => drawTide($('sheetTide'), s)));
+
+/* ---------- 地圖分頁 ---------- */
+let bigMap, bigLayer, bigSat = true, mapPins;
+function tileLayer(sat) { return L.tileLayer(sat ? SAT : OSM, { maxZoom: 19, maxNativeZoom: sat ? 18 : 19, attribution: sat ? 'Esri World Imagery' : '© OpenStreetMap' }); }
+function pinIcon(v, gate) { return L.divIcon({ className: '', html: `<div class="mPin ${gate ? 'pink' : grade(v)}"><span>${gate ? '✕' : v}</span></div>`, iconSize: [40, 40], iconAnchor: [20, 20] }); }
+function rMap() {
+  if (!bigMap) {
+    bigMap = L.map('bigMap', { zoomControl: false, attributionControl: true }).setView([25.12, 121.72], 10);
+    bigLayer = tileLayer(bigSat).addTo(bigMap); mapPins = L.layerGroup().addTo(bigMap);
+  }
+  setTimeout(() => bigMap.invalidateSize(), 50);
+  mapPins.clearLayers();
+  const list = S.fc ? ranked() : S.spots.filter(s => s.enabled).map(s => ({ s, r: null }));
+  for (const { s, r } of list) {
+    const m = L.marker([s.lat, s.lon], { icon: pinIcon(r ? r.total : 0, r && r.gate) }).addTo(mapPins);
+    m.on('click', () => mapCard(s, r));
+  }
+  if (list[0]) mapCard(list[0].s, list[0].r);
+}
+function mapCard(s, r) {
+  const c = r && r.c;
+  $('mapCard').innerHTML = `<div class="mcImg" style="${thumb(s)}"></div><div class="mcInfo"><div class="mcName">${esc(s.name)}</div><div class="mcSub">${r ? (r.gate ? '今天不建議' : `${r.total} 分・${gradeTxt(r.total)}`) : esc(s.area)}${c ? `・${arrow((c.wd ?? 0) + 180, 12)} ${dirName(c.wd)}風 ${c.ws.toFixed(0)} m/s` : ''}</div>
+  <div class="row2 tight"><button class="btn sm" data-page="${s.id}">攻略</button><a class="btn sm light" href="${gmap(s)}">導航</a></div></div>`;
+  $('mapCard').classList.add('on');
 }
 
+/* ---------- 釣場攻略頁 ---------- */
+const mOff = (lat, lon, deg, m) => [lat + m * Math.cos(deg * Math.PI / 180) / 111320, lon + m * Math.sin(deg * Math.PI / 180) / (111320 * Math.cos(lat * Math.PI / 180))];
+function plan(s) {
+  if (s.plan) return s.plan;
+  const z = (k, d, m) => { const p = mOff(s.lat, s.lon, s.facing + d, m); return { k, lat: p[0], lon: p[1] }; };
+  return { confirmed: false, stand: { lat: s.lat, lon: s.lon }, zones: [z('A', 0, 70), z('B', 40, 85), z('C', -40, 85)], danger: [] };
+}
+const ZONE_TIP = {
+  A: ['正前方主攻區', '先扇形拋 5 投，沉到底再抽，找礁沙交界'],
+  B: ['右側流緣', '潮水開始流動後往上游斜拋，讓木蝦順流進入'],
+  C: ['左側備用區', '平潮或低活性時慢搜，花枝可貼底拖']
+};
+let pMap, pLayers, pEdit = null, pSpot = null;
+function openPage(id) {
+  const s = S.spots.find(x => x.id === id); if (!s) return;
+  pSpot = s; pEdit = null;
+  const r = S.fc ? score(s) : null, c = r && r.c, hs = r ? hourly(s) : [], g = golden(hs), pl = plan(s);
+  const parts = [['安全', 30, 'mint'], ['海況', 25, 'sky'], ['中魚', 25, 'pink'], ['操作', 15, 'peach'], ['交通', 5, 'lav']];
+  $('page').innerHTML = `<div class="pMapWrap"><div id="pMap"></div>
+    <button class="fab back" data-closepage aria-label="返回">${ic('back', 22)}</button>
+    <button class="fab layer" id="pLayerBtn" aria-label="切換圖層">${ic('layers', 20)}</button>
+    ${c ? `<div class="hud"><div>${arrow((c.wd ?? 0) + 180, 26, '#2f6f9c')}<span>${dirName(c.wd)}風<br><b>${c.ws < 3 ? c.ws.toFixed(1) : c.ws.toFixed(0)} m/s</b></span></div><div>${arrow((c.wdir ?? 0) + 180, 26, '#2f8a68')}<span>${dirName(c.wdir)}浪<br><b>${c.effHs.toFixed(1)} m</b></span></div></div>` : ''}
+    <div class="mapTag ${pl.confirmed ? 'ok' : ''}">${pl.confirmed ? '已依現場調整' : '攻略區為示意・可自行調整'}</div>
+  </div>
+  <div class="pBody">
+    <div class="pTitle"><div><div class="eyebrow dark">${esc(s.area)}・${esc(s.type)}・面向${dirName(s.facing)}</div><h1>${esc(s.name)}</h1></div>${r && !r.gate ? ring(r.total, 76) : ''}</div>
+    ${r && r.gate ? `<div class="warn">今天不建議：${r.reasons.map(esc).join('；')}</div>` : ''}
+    <div class="editBar" id="editBar"><button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button></div>
+    <div class="legend"><span><i class="lg st"></i>站位</span><span><i class="lg za"></i>攻略區</span><span><i class="lg dg"></i>危險</span><span><i class="lg fan"></i>拋投範圍</span></div>
+    <div class="zones">${pl.zones.map(z => `<div class="zone"><span class="zk ${{ A: 'pink', B: 'sky', C: 'lav' }[z.k]}">${z.k}</span><div><b>${ZONE_TIP[z.k][0]}</b><span>${ZONE_TIP[z.k][1]}</span></div></div>`).join('')}</div>
+    ${g ? `<div class="gold"><div><div class="eyebrow dark">這裡的黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
+    ${hs.length ? `<div class="panel"><div class="pHead">每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8b807b')}<span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>` : ''}
+    ${r ? `<div class="panel"><div class="pHead">分數組成</div>${parts.map(([n, m, col], i) => `<div class="bar"><span>${n}</span><div><i style="width:${r.parts[i] / m * 100}%;background:var(--${col}D)"></i></div><span>${r.parts[i]}/${m}</span></div>`).join('')}</div>` : ''}
+    ${s.note ? `<div class="panel soft">${esc(s.note)}</div>` : ''}
+    <div class="row2"><a class="btn" href="${gmap(s)}">${ic('nav', 18)} 導航</a><button class="btn pink" data-startat="${s.id}">在這裡開始釣</button></div>
+  </div>`;
+  $('page').classList.add('on'); document.body.classList.add('noscroll'); $('page').scrollTop = 0;
+  setTimeout(() => drawPlanMap(s, c), 60);
+}
+function drawPlanMap(s, c) {
+  if (pMap) { pMap.remove(); pMap = null; }
+  pMap = L.map('pMap', { zoomControl: false }).setView([s.lat, s.lon], 17);
+  let sat = true, layer = tileLayer(true).addTo(pMap);
+  $('pLayerBtn').onclick = () => { pMap.removeLayer(layer); sat = !sat; layer = tileLayer(sat).addTo(pMap); };
+  pLayers = L.layerGroup().addTo(pMap);
+  renderPlan(s, c);
+  pMap.on('click', async e => {
+    if (!pEdit) return;
+    const pl = JSON.parse(JSON.stringify(plan(s))), p = { lat: e.latlng.lat, lon: e.latlng.lng };
+    if (pEdit === 'stand') pl.stand = p; else if (pEdit === 'danger') pl.danger.push(p); else { const z = pl.zones.find(z => z.k === pEdit); Object.assign(z, p); }
+    pl.confirmed = true; s.plan = pl; await DB.put('spots', s); renderPlan(s, c); toast('已更新位置');
+  });
+}
+function renderPlan(s, c) {
+  pLayers.clearLayers(); const pl = plan(s);
+  const fan = [[pl.stand.lat, pl.stand.lon]]; for (let d = -55; d <= 55; d += 11) { const p = mOff(pl.stand.lat, pl.stand.lon, s.facing + d, 110); fan.push(p); }
+  L.polygon(fan, { color: '#fffdf9', weight: 1, fillColor: '#fffdf9', fillOpacity: .18, dashArray: '4 4' }).addTo(pLayers);
+  const col = { A: '#f7cdd5', B: '#cbe3f4', C: '#ddd3f2' };
+  pl.zones.forEach(z => {
+    L.circle([z.lat, z.lon], { radius: 18, color: col[z.k], weight: 3, fillColor: col[z.k], fillOpacity: .45 }).addTo(pLayers);
+    L.marker([z.lat, z.lon], { icon: L.divIcon({ className: '', html: `<div class="zLab" style="background:${col[z.k]}">${z.k}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(pLayers);
+    L.polyline([[pl.stand.lat, pl.stand.lon], [z.lat, z.lon]], { color: '#fffdf9', weight: 2, opacity: .8, dashArray: '2 6' }).addTo(pLayers);
+  });
+  pl.danger.forEach((d, i) => L.marker([d.lat, d.lon], { icon: L.divIcon({ className: '', html: '<div class="dLab">!</div>', iconSize: [28, 28], iconAnchor: [14, 14] }) }).on('click', async () => { if (pEdit !== 'danger') return; pl.danger.splice(i, 1); s.plan = pl; await DB.put('spots', s); renderPlan(s, c); }).addTo(pLayers));
+  L.marker([pl.stand.lat, pl.stand.lon], { icon: L.divIcon({ className: '', html: '<div class="stLab">站</div>', iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(pLayers);
+  if (c && c.wdir != null) {
+    const from = mOff(pl.stand.lat, pl.stand.lon, c.wdir, 150), to = mOff(pl.stand.lat, pl.stand.lon, c.wdir, 60);
+    L.polyline([from, to], { color: '#c4e8d8', weight: 5, opacity: .95 }).addTo(pLayers);
+    L.marker(to, { icon: L.divIcon({ className: '', html: `<div style="transform:rotate(${c.wdir + 180}deg)">${arrow(0, 26, '#c4e8d8')}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(pLayers);
+  }
+}
+function editPlanUI() {
+  const keys = [['stand', '站位'], ['A', 'A 區'], ['B', 'B 區'], ['C', 'C 區'], ['danger', '危險點']];
+  $('editBar').innerHTML = `<div class="eyebrow dark" style="margin-bottom:6px">先選要放的項目，再點地圖上的位置（再點一次危險點可刪除）</div><div class="chips wrap">${keys.map(([k, n]) => `<button class="chip ${pEdit === k ? 'on' : ''}" data-pedit="${k}">${n}</button>`).join('')}<button class="chip" data-pdone>完成</button><button class="chip" data-preset>重設為示意</button></div>`;
+}
+function closePage() { $('page').classList.remove('on'); document.body.classList.remove('noscroll'); pEdit = null; if (S.view === 'today') rToday(); if (S.view === 'map') rMap(); }
 /* ---------- 記錄 ---------- */
 const SPECIES = [['軟絲', 'pink'], ['花枝', 'peach'], ['透抽', 'sky'], ['小管', 'lav'], ['章魚', 'lemon'], ['其他', 'mint']];
 const WEIGHTS = [['300 g 以下', 200], ['300–500 g', 400], ['500–800 g', 650], ['800 g–1 kg', 900], ['1–1.5 kg', 1250], ['1.5 kg 以上', 1700]];
@@ -241,20 +408,21 @@ async function backupSheet() {
 }
 
 /* ---------- 路由與事件 ---------- */
-const VIEWS = ['today', 'log', 'me'];
+const VIEWS = ['today', 'map', 'log', 'me'];
 function show(v) {
-  v = VIEWS.includes(v) ? v : 'today';
+  v = VIEWS.includes(v) ? v : 'today'; S.view = v;
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
   document.querySelectorAll('nav.tab a').forEach(a => a.classList.toggle('on', a.dataset.k === v));
-  closeSheet(); ({ today: rToday, log: rLog, me: rMe })[v](); window.scrollTo(0, 0);
-  if (v === 'today' && S.fc && S.fc.n !== sig() && navigator.onLine) refresh(false);
+  document.body.classList.toggle('mapMode', v === 'map');
+  closeSheet(); ({ today: rToday, map: rMap, log: rLog, me: rMe })[v](); if (v !== 'map') window.scrollTo(0, 0);
+  if ((v === 'today' || v === 'map') && S.fc && S.fc.n !== sig() && navigator.onLine) refresh(false);
 }
 const cur = () => (location.hash.slice(1) || 'today');
 async function refresh(force) {
   $('refresh').classList.add('spin');
   try { const r = await fetchForecast(force); if (r === 'stale') toast('目前離線，顯示上次的預報'); else if (force) toast('已更新'); }
   catch (e) { toast('更新失敗，請檢查網路'); }
-  $('refresh').classList.remove('spin'); if (cur() === 'today') rToday();
+  $('refresh').classList.remove('spin'); if (S.view === 'today') rToday(); if (S.view === 'map') rMap();
 }
 document.body.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-editspot],[data-catch],a'); if (!t) return;
@@ -262,8 +430,15 @@ document.body.addEventListener('click', async e => {
   if (t.id === 'refresh') return refresh(true);
   if (d.day != null) { S.opts.date = addDays(ymd(new Date()), +d.day); saveOpts(); rToday(); return refresh(false); }
   if (d.time) { const tt = TIMES.find(x => x[0] === d.time); S.opts.start = tt[1]; S.opts.hours = tt[2]; saveOpts(); rToday(); return refresh(false); }
-  if (d.more) { $(d.more).hidden = false; t.remove(); return; }
-  if (d.spot) return spotSheet(d.spot);
+  if (d.page) return openPage(d.page);
+  if (d.closepage != null) return closePage();
+  if (t.id === 'editPlan') { pEdit = 'A'; return editPlanUI(); }
+  if (d.pedit) { pEdit = d.pedit; return editPlanUI(); }
+  if (d.pdone != null) { pEdit = null; $('editBar').innerHTML = `<button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button>`; return; }
+  if (d.preset != null) { delete pSpot.plan; await DB.put('spots', pSpot); renderPlan(pSpot, S.fc && score(pSpot) ? score(pSpot).c : null); toast('已重設'); return; }
+  if (d.startat) { closePage(); location.hash = 'log'; return startAt(d.startat); }
+  if (t.id === 'mapLayer') { bigMap.removeLayer(bigLayer); bigSat = !bigSat; bigLayer = tileLayer(bigSat).addTo(bigMap); return; }
+  if (t.id === 'mapLocate') { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p => { bigMap.setView([p.coords.latitude, p.coords.longitude], 13); L.circleMarker([p.coords.latitude, p.coords.longitude], { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6f9c', fillOpacity: 1 }).addTo(bigMap); }, () => toast('無法取得位置')); return; }
   if (d.close != null) return closeSheet();
   if (t.id === 'startBtn') return startSheet();
   if (d.start) return startAt(d.start);
@@ -302,6 +477,7 @@ document.body.addEventListener('change', async e => {
   if (el.id === 'impFile' && el.files[0]) { try { await importData(el.files[0]); closeSheet(); toast('已還原備份'); rMe(); } catch (err) { toast('還原失敗：' + err.message); } el.value = ''; }
 });
 addEventListener('hashchange', () => show(cur()));
+addEventListener('resize', () => { if (S.view === 'today' && S.fc) { const b = ranked().find(x => !x.r.gate); if (b) drawTide($('tideSvg'), b.s); } });
 
 (async () => {
   try { await load(); } catch (e) { $('boot').textContent = '無法使用本機資料庫（請不要用私密瀏覽）。'; return; }
