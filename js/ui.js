@@ -122,6 +122,7 @@ function rToday() {
   $('todayBody').innerHTML = `
   <button class="best" data-page="${b.s.id}"><div class="bThumb" style="${thumb(b.s)}"><span class="pinDot">${ic('pin', 22)}</span></div>
     <div class="bInfo"><div class="tag ${grade(b.r.total)}">最佳去處</div><div class="bName">${esc(b.s.name)}</div><div class="bWhy">${esc(reason(b))}</div><div class="bGo">查看釣場地圖與攻略區 ›</div></div></button>
+  ${stageCard(b, g, hs)}
   ${g ? `<div class="gold"><div><div class="eyebrow dark">黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
   <div class="panel"><div class="pHead">${ic('wave', 18)} 每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8f9bc7')}<span class="hS">${h.ws < 3 ? h.ws.toFixed(1) : h.ws.toFixed(0)}<small>m/s</small></span><span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>
   <div class="widgets">
@@ -134,6 +135,23 @@ function rToday() {
   ${rankBlock(list)}
   <p class="foot">預報更新於 ${new Date(S.fc.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}・浪與水溫為外海模式值・指數為相對比較，不是中魚機率。出門前請再查氣象署特報。</p>`;
   requestAnimationFrame(() => drawTide($('tideSvg'), b.s));
+}
+function weekStreak() {
+  const wk = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); };
+  const set = new Set(S.sessions.filter(x => x.end).map(x => wk(x.start))); let n = 0, w = wk(Date.now());
+  if (!set.has(w)) w -= 7 * 864e5; while (set.has(w)) { n++; w -= 7 * 864e5; } return { n, thisWeek: set.has(wk(Date.now())) };
+}
+function stageCard(b, g, hs) {
+  const v = b.r.total, diff = v >= 75 ? 1 : v >= 60 ? 2 : v >= 45 ? 3 : 4, mo = new Date().getMonth() + 1;
+  const big = mo >= 3 && mo <= 6, boss = big ? ['SR 春季大軟絲', '700 g 以上，產卵季大隻靠岸', 'lav'] : mo >= 7 && mo <= 10 ? ['R 夏秋成長軟絲', '300 g 以上，群體多、好上鉤', 'mint'] : ['N 冬季小軟絲', '數量少，練功與踩點為主', 'sky'];
+  const best = Math.max(0, ...S.catches.map(c => c.weight || 0)), tops = [...new Set(S.catches.map(c => c.color).filter(Boolean))];
+  const mis = [['在黃金時段內下竿', g ? `${hm(new Date(hs[g.s].t))} 開戰` : '今天沒有明顯黃金時段', 30], ['在攻略區中魚', '打開釣場地圖照關卡卡打', 40], [best ? `刷新個人紀錄（${best} g）` : '拿下第一隻', best ? '大物 = SR 以上' : '空軍也有經驗值', 60]];
+  const st = weekStreak();
+  return `<div class="stage"><div class="qTop"><span class="qLbl">今晚關卡</span><span class="qDiff">難度 ${'★'.repeat(diff)}<i class="sOff">${'★'.repeat(4 - diff)}</i></span></div>
+  <div class="stRow"><div class="boss">${SQUID(`var(--${boss[2]}D)`).replace('width="132" height="165"', 'width="58" height="72"')}</div><div><span>BOSS</span><b>${boss[0]}</b><span>${boss[1]}</span></div></div>
+  <div class="mis">${mis.map(m => `<div><span>🎯 ${esc(m[0])}<small class="soft" style="display:block;font-size:11px">${esc(m[1])}</small></span><em>+${m[2]} XP</em></div>`).join('')}</div>
+  <button class="btn" data-page="${b.s.id}" style="margin-top:12px">攻略 ${esc(b.s.name)} ›</button></div>
+  <div class="daily"><span class="fire">${st.n ? '🔥' : '🧊'}</span><div>連續出擊 ${st.n} 週<small>${st.thisWeek ? '本週已出擊，連勝保持中！' : st.n ? '本週還沒出擊，別讓連勝斷掉' : '每週出擊一次就能累積連勝'}</small></div></div>`;
 }
 const AREAS = ['全部', '🥬菜園', '北海岸', '基隆', '東北角', '宜蘭北'];
 function rankBlock(list) {
@@ -252,44 +270,95 @@ function colorTip(spot, c, t) {
   if (mine.length >= 2) { const cnt = {}; mine.forEach(x => cnt[x.color] = (cnt[x.color] || 0) + 1); const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; tip += `；你在這裡用「${top[0]}」中過 ${top[1]} 隻`; }
   return tip;
 }
-function tactics(s, c, hs, g) {
-  const pl = plan(s), now = Date.now(), st = winStart(), t0 = (now > st && now < st + S.opts.hours * 3600e3) ? now : (g && hs[g.s] ? hs[g.s].t : st + 3600e3);
-  const windy = c && c.ws >= 6, h0 = hs.find(h => Math.abs(h.t - t0) < 3600e3) || hs[0];
-  const tide = tideExtremes(s), rate = t => { const a = tideAt(tide.ex, t - 1800e3).h, b = tideAt(tide.ex, t + 1800e3).h; return a == null || b == null ? 0 : Math.abs(b - a); };
-  const rmax = Math.max(.01, ...hs.map(h => rate(h.t))), moving = rate(t0) / rmax > .45;
-  const mine = S.catches.filter(x => { const se = S.sessions.find(y => y.id === x.sessionId); return se && se.spotId === s.id; });
-  const zs = pl.zones.map(z => {
-    const T = ZT[z.t] || ZT['開闊水面'], D = DEPTH[z.depth || '中'];
-    let fit = T.move === 'flow' ? (moving ? 3 : 1) : T.move === 'slack' ? (moving ? 1 : 3) : 2;
-    if (c && c.moonLight > .5 && z.depth === '深') fit += 1; if (windy && z.depth === '淺') fit -= 1;
-    const hits = mine.filter(x => x.zone === z.k).length; fit += Math.min(2, hits * .5);
-    const ok = hs.map(h => T.move === 'flow' ? rate(h.t) / rmax > .45 : T.move === 'slack' ? rate(h.t) / rmax < .35 : h.v >= 60);
-    let bs = -1, bl = 0; for (let i = 0, run = 0; i < ok.length; i++) { run = ok[i] ? run + 1 : 0; if (run > bl) { bl = run; bs = i - run + 1; } }
-    const win = bl ? `${hm(new Date(hs[bs].t))}–${hm(new Date(hs[bs + bl - 1].t + 3600e3))}` : '整個時段';
-    return { z, T, D, fit, hits, win, egi: egiFor(D[1], windy) };
-  });
-  const main = zs.slice().sort((a, b) => b.fit - a.fit)[0];
-  const notes = [];
-  if (c) {
-    if (windy) notes.push(`風 ${c.ws.toFixed(0)} m/s：換重一級、竿尖壓低貼水面，拋向上風側 15° 讓線不被吹成大弧`);
-    else if (c.ws < 2) notes.push('幾乎無風：用淺場型慢沉，停頓拉長到 8 秒，軟絲會跟比較久');
-    if (c.effHs > s.maxHs * .7) notes.push('浪偏大：只打港內或背浪側，站位離堤邊 2 m 以上');
-    if (c.sst != null) notes.push(c.sst >= 22 ? `水溫 ${c.sst.toFixed(1)}°C：活性好，可用連抽快速搜索` : `水溫 ${c.sst.toFixed(1)}°C 偏低：動作放慢、停頓拉長`);
-  }
-  const mo = +S.opts.date.slice(5, 7);
-  notes.push(mo >= 3 && mo <= 6 ? '春季產卵期：大隻靠岸、偏好淺場與藻場，3.5 號為主，抱了先等 2 秒再揚竿' : mo >= 9 && mo <= 11 ? '秋季新子季：數量多但小隻，2.5–3.0 號、快抽，練手感最佳時期' : '冬季低溫期：軟絲退到深處，以深水區與港內燈下為主，3.5 號深場型慢攻');
-  const flow = [];
-  if (g && hs[g.s]) {
-    const gs = hs[g.s].t, ge = hs[g.e].t + 3600e3;
-    flow.push([gs - 1800e3, '到場', '先看浪與退路、確認危險點；' + (zs.length ? '第一投打 ' + (zs.find(x => x.z.t === '深水區') || zs[zs.length - 1]).z.k + ' 區，數秒確認水深' : '先試拋確認水深')]);
-    flow.push([gs, '黃金時段開始', `主攻 ${main ? main.z.k + ' 區（' + main.z.t + '）' : '前方'}，${main ? main.egi : ''}`]);
-    for (const e of tide.ex.filter(e => e.t > gs && e.t < ge)) { const fz = zs.find(x => x.T.move === 'slack') || zs.find(x => x.T.move === 'any'); flow.push([e.t, e.type === 'H' ? '滿潮平潮' : '乾潮平潮', `水流停，換到 ${fz ? fz.z.k + ' 區' : '深處'} 慢攻、換顏色`]); const mz = zs.find(x => x.T.move === 'flow'); if (mz) flow.push([e.t + 3600e3, e.type === 'H' ? '開始退潮' : '開始漲潮', `水重新流動，回 ${mz.z.k} 區（${mz.z.t}）`]); }
-    flow.push([ge, '黃金時段結束', '活性下降，可以收竿或改深水區長停']);
-    flow.sort((a, b) => a[0] - b[0]);
-  }
-  return { zs, main, notes, flow, color: colorTip(s, c, t0), moving, h0, mine };
+/* ---------- 逐時戰況：任一小時的完整海況與攻略 ---------- */
+const angD = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+function condAt(s, t) {
+  const fc = S.fc && S.fc.by[s.id]; if (!fc) return null;
+  const ts = hoursOf(fc); let i = ts.findIndex(x => x > t) - 1; if (i < 0) i = 0;
+  const W = fc.w, M = fc.m, g = (o, k) => o[k] ? o[k][i] : null;
+  const ws = g(W, 'wind_speed_10m') || 0, wd = g(W, 'wind_direction_10m'), hsO = g(M, 'wave_height') || 0, wdir = g(M, 'wave_direction');
+  const ex = wdir == null ? 1 : Math.max(0, Math.cos(angD(wdir, s.facing) * Math.PI / 180));
+  const effHs = hsO * (0.25 + 0.75 * ex) * (s.type === '漁港' ? .85 : 1);
+  const wa = wd == null ? 90 : angD(wd, s.facing), rel = wa < 50 ? '向岸風' : wa > 130 ? '離岸風' : '側風';
+  const tide = tideExtremes(s), ti = tideAt(tide.ex, t), r1 = tideAt(tide.ex, t - 1800e3).h, r2 = tideAt(tide.ex, t + 1800e3).h;
+  const rate = r1 == null || r2 == null ? 0 : Math.abs(r2 - r1);
+  const m = moonInfo(s, t), cloud = g(W, 'cloud_cover'), light = m.up ? m.illum * (1 - .6 * (cloud || 0) / 100) : 0;
+  const sun = SunCalc.getTimes(new Date(t), s.lat, s.lon), sun2 = SunCalc.getTimes(new Date(t + 864e5), s.lat, s.lon);
+  const twi = [sun.sunset, sun.sunrise, sun2.sunrise].some(x => x && Math.abs(t - x.getTime()) < 75 * 60e3);
+  const day = sun.sunrise && sun.sunset && t > sun.sunrise.getTime() + 75 * 60e3 && t < sun.sunset.getTime() - 75 * 60e3;
+  return { t, ws, wd, gust: g(W, 'wind_gusts_10m') || 0, hsO, wdir, tp: Math.max(g(M, 'wave_period') || 0, g(M, 'swell_wave_period') || 0), sst: g(M, 'sea_surface_temperature'), pop: g(W, 'precipitation_probability'), cloud, temp: g(W, 'temperature_2m'), effHs, rel, wa, ph: ti.phase, rising: /漲/.test(ti.phase), rate, illum: m.illum, mUp: m.up, light, twi, day };
 }
-let pMap, pLayers, pEdit = null, pSpot = null;
+function tacData(s, hs) {
+  const rates = hs.map(h => { const x = condAt(s, h.t); return x ? x.rate : 0; });
+  return { rmax: Math.max(.01, ...rates) };
+}
+function zoneFit(s, z, x, rf, hits) {
+  const T = ZT[z.t] || ZT['開闊水面'], why = [];
+  let f = 50;
+  if (T.move === 'flow') { f += (rf - .45) * 60; why.push(rf > .55 ? '潮流強，水道與落差效率最高' : rf < .3 ? '潮流弱，水道沒有流就少了優勢' : '潮流中等'); }
+  if (T.move === 'slack') { f += (.45 - rf) * 50; if (rf < .35) why.push('平潮水不動，軟絲退到深處等待'); }
+  if (x.light > .45) { if (z.depth === '深') { f += 12; why.push('月光亮，軟絲偏深'); } if (z.depth === '淺') f -= 10; }
+  else if (x.light < .12) { if (z.depth !== '深') { f += 8; why.push('暗夜，軟絲敢靠近淺處覓食'); } }
+  if (x.twi && z.depth !== '深') { f += 12; why.push('天色轉換，淺側最活躍'); }
+  if (x.rel === '向岸風' && x.ws > 3) { if (z.t === '深淺交界' || z.t === '礁沙交界') { f += 8; why.push('向岸風把餌魚推向岸邊'); } if (z.depth === '淺' && x.effHs > s.maxHs * .5) { f -= 15; why.push('淺處浪花翻攪'); } }
+  if (x.rel === '離岸風' && z.depth === '深' && x.ws > 2) { f += 6; why.push('離岸風順風好拋遠'); }
+  if (x.ws >= 7 && (z.dist || 60) > 70) { f -= 10; why.push('風大，遠處難控線'); }
+  if (x.day && z.depth === '深') f += 10;
+  if (hits) { f += Math.min(15, hits * 4); why.push(`你在這區中過 ${hits} 隻`); }
+  return { f: Math.max(5, Math.min(99, Math.round(f))), why };
+}
+function rigFor(s, z, x) {
+  const D = DEPTH[z.depth || '中']; let type = D[1], sink = D[2], wt = '';
+  const heavy = x.ws >= 6 || x.effHs > .6 || x.rate > .25;
+  if (heavy && type === '淺場型') { type = '標準型'; sink = '數 6–10 秒'; }
+  if (heavy && type === '標準型') { type = '深場型'; sink = '數 8–15 秒'; }
+  if (heavy) wt = '（風浪流偏強，加重一級或加掛重片）';
+  const sizeTxt = (+S.opts.date.slice(5, 7) >= 9 && +S.opts.date.slice(5, 7) <= 11) ? '3.0' : '3.5';
+  const e = S.egis.find(q => q.type === type && q.size === sizeTxt) || S.egis.find(q => q.type === type);
+  const rhythm = x.sst != null && x.sst < 20 ? '慢抽 1 下＋長停 8 秒' : x.rate > .2 ? '短抽 2 下＋停 4 秒（流強，停太久會被沖走）' : x.light < .12 ? '中抽 2 下＋停 6 秒' : '連抽 3 下＋停 5 秒';
+  return { egi: e ? `${e.size} 號 ${e.type}` : `${sizeTxt} 號 ${type}`, sink, wt, rhythm };
+}
+function colorAt(s, x) {
+  let c, why;
+  if (x.pop != null && x.pop >= 60) { c = '橘布金底、粉布金底'; why = '下雨機率高、水色易混濁，用最顯眼的'; }
+  else if (x.twi) { c = '橘布金底'; why = '天色轉換，金底反光＋橘色剪影'; }
+  else if (x.day) { c = '自然色、褐布金底'; why = '白天光線足，用接近餌魚的顏色'; }
+  else if (x.light > .45) { c = '金底、銀底（彩虹底）'; why = `月光 ${Math.round(x.illum * 100)}% 且已升起，用反光`; }
+  else if (x.light > .12) { c = '粉布、紅底'; why = '月光微弱，紅底在暗處呈黑色剪影'; }
+  else { c = '紅底、紫布、夜光'; why = x.mUp ? '雲多遮月，水下偏暗' : '月亮未升起，最暗時段用剪影與夜光'; }
+  const mine = S.catches.filter(q => { const se = S.sessions.find(y => y.id === q.sessionId); return se && se.spotId === s.id && q.color; });
+  if (mine.length >= 2) { const cnt = {}; mine.forEach(q => cnt[q.color] = (cnt[q.color] || 0) + 1); const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; why += `；你在這裡「${top[0]}」中過 ${top[1]} 隻`; }
+  return { c, why };
+}
+function situ(s, x, rf) {
+  const out = [];
+  out.push(['🌊', '潮汐', `${x.ph}・流${rf > .6 ? '強' : rf > .3 ? '中' : '弱'}`, x.rising ? '漲潮帶外海乾淨的水進來，餌魚沿水道進港' : /平潮/.test(x.ph) ? '平潮水不動，換慢攻或換區' : '退潮水往外帶，守水道出口與落差']);
+  out.push(['💨', '風', `${dirName(x.wd)} ${x.ws.toFixed(x.ws < 3 ? 1 : 0)} m/s・${x.rel}`, x.rel === '向岸風' ? (x.ws > 5 ? '迎風難拋、線易被吹回，壓低竿尖' : '微向岸風，餌魚被推向岸') : x.rel === '離岸風' ? '順風好拋遠，木蝦落水後會往外飄' : '側風會讓線形成弧，往上風側拋 15°']);
+  out.push(['〰️', '浪', `近岸 ${x.effHs.toFixed(1)} m・${x.tp.toFixed(0)} 秒`, x.effHs > s.maxHs * .8 ? '接近你的安全上限，遠離堤邊' : x.tp >= 10 ? '長週期湧浪，偶爾會有大浪，別背對海' : x.effHs < .3 ? '水面平穩，軟絲警戒心高，動作放輕' : '浪況適中']);
+  out.push(['🌙', '光線', x.day ? '白天' : x.twi ? '天色轉換' : `月光 ${Math.round(x.light * 100)}%${x.mUp ? '' : '（未升）'}`, x.cloud != null ? `雲量 ${Math.round(x.cloud)}%` : '']);
+  if (x.pop != null) out.push(['🌧️', '降雨', `${x.pop}%`, x.pop >= 60 ? '雨後河口水色變濁，選離河口遠的區域' : '']);
+  if (x.sst != null) out.push(['🌡️', '水溫', `${x.sst.toFixed(1)}°C`, x.sst >= 24 ? '活性高，可快抽搜索' : x.sst >= 20 ? '活性正常' : '偏冷，動作放慢、停頓拉長']);
+  return out;
+}
+function alertsAt(s, x) {
+  const a = [];
+  if (x.effHs > s.maxHs) a.push('近岸浪已超過你設定的安全上限，建議不要上堤');
+  else if (x.effHs > s.maxHs * .8) a.push('浪接近上限，站離堤邊 2 m 以上，別背對海');
+  if (x.gust > s.maxGust) a.push(`陣風 ${x.gust.toFixed(0)} m/s 超過上限`);
+  if (x.tp >= 10 && x.hsO > .8) a.push('長週期湧浪：平靜一陣後會突然來大浪');
+  if (s.type !== '漁港' && x.rising && /中段|後段/.test(x.ph)) a.push('漲潮中後段，礁盤會被淹，先確認退路');
+  return a;
+}
+function tactics(s, c, hs, g, hi) {
+  const pl = plan(s), D0 = tacData(s, hs), h = hs[hi] || hs[0]; if (!h) return null;
+  const x = condAt(s, h.t), rf = x.rate / D0.rmax;
+  const mine = S.catches.filter(q => { const se = S.sessions.find(y => y.id === q.sessionId); return se && se.spotId === s.id; });
+  const zs = pl.zones.map(z => { const T = ZT[z.t] || ZT['開闊水面'], hits = mine.filter(q => q.zone === z.k).length, F = zoneFit(s, z, x, rf, hits); return { z, T, D: DEPTH[z.depth || '中'], hits, fit: F.f, why: F.why, rig: rigFor(s, z, x) }; });
+  const main = zs.slice().sort((a, b) => b.fit - a.fit)[0];
+  let next = null;
+  for (let j = hi + 1; j < hs.length; j++) { const y = condAt(s, hs[j].t), r2 = y.rate / D0.rmax, best = zs.map(q => ({ q, f: zoneFit(s, q.z, y, r2, q.hits).f })).sort((a, b) => b.f - a.f)[0]; if (best && main && best.q.z.k !== main.z.k) { next = { t: hs[j].t, q: best.q, ph: y.ph }; break; } }
+  return { x, rf, zs, main, next, color: colorAt(s, x), situ: situ(s, x, rf), alerts: alertsAt(s, x), mine, h };
+}
 function openPage(id) {
   const s = S.spots.find(x => x.id === id); if (!s) return;
   pSpot = s; pEdit = null;
@@ -308,7 +377,7 @@ function openPage(id) {
     <div class="pTitle"><div><div class="eyebrow dark">${esc(s.area)}・${s.wild ? '野場' : esc(s.type)}・面向${dirName(s.facing)}</div><h1>${s.secret ? '<span class="veg">🥬</span>' : ''}${esc(s.name)}</h1><button class="secretBtn ${s.secret ? 'on' : ''}" data-secret="${s.id}">${s.secret ? '🥬 私藏菜園' : '＋ 標為私藏菜園'}</button></div>${r && !r.gate ? ring(r.total, 76) : ''}</div>
     ${r && r.gate ? `<div class="warn">今天不建議：${r.reasons.map(esc).join('；')}</div>` : ''}
     <div class="editBar" id="editBar"><button class="btn sm light" id="editPlan">${ic('edit', 16)} 調整站位與攻略區</button></div>
-    ${tacticsHTML(s, c, hs, g)}
+    ${(tacState = null, tacticsHTML(s, c, hs, g))}
     ${g ? `<div class="gold"><div><div class="eyebrow dark">這裡的黃金時段</div><div class="gTime">${hm(new Date(hs[g.s].t))} – ${hm(new Date(hs[g.e].t + 3600e3))}</div></div><div class="gWhy">${esc(goldWhy(hs, g))}</div></div>` : ''}
     ${hs.length ? `<div class="panel"><div class="pHead">每小時出釣指數</div><div class="hours">${hs.map((h, i) => `<div class="hr ${g && i >= g.s && i <= g.e ? 'g' : ''}"><span class="hT">${pad(new Date(h.t).getHours())}</span><div class="hBar"><i class="${grade(h.v)}" style="height:${Math.max(6, h.v)}%"></i></div><b>${h.v}</b>${arrow((h.wd ?? 0) + 180, 16, '#8f9bc7')}<span class="hS">${h.hs.toFixed(1)}<small>m</small></span><span class="hTide">${h.rising ? '漲' : '退'}</span></div>`).join('')}</div></div>` : ''}
     ${r ? `<div class="panel"><div class="pHead">分數組成</div>${parts.map(([n, m, col], i) => `<div class="bar"><span>${n}</span><div><i style="width:${r.parts[i] / m * 100}%;background:var(--${col}D)"></i></div><span>${r.parts[i]}/${m}</span></div>`).join('')}</div>` : ''}
@@ -316,20 +385,46 @@ function openPage(id) {
     <div class="row2"><a class="btn" href="${gmap(s)}">${ic('nav', 18)} 導航</a><button class="btn pink" data-startat="${s.id}">在這裡開始釣</button></div>
   </div>`;
   $('page').classList.add('on'); document.body.classList.add('noscroll'); $('page').scrollTop = 0;
-  setTimeout(() => { drawPlanMap(s, c); const on = $('strip').querySelector('.on'); if (on) $('strip').scrollLeft = on.offsetLeft - 18; }, 60);
+  setTimeout(() => { pMainK = null; drawPlanMap(s, c); const on = $('strip').querySelector('.on'); if (on) $('strip').scrollLeft = on.offsetLeft - 18; if (tacState && tacState.s === s && $('tacBox')) { setHour(tacState.hi); const tb = $('tlRow') && $('tlRow').querySelector('.on'); if (tb) $('tlRow').scrollLeft = tb.offsetLeft - 80; } }, 60);
   if (pl.pending) autoFor(s).then(ok => { if (pSpot !== s) return; if (ok) openPage(s.id); else { $('mapTag').textContent = '找不到岸線，請手動放站位與攻略區'; } }).catch(() => { if (pSpot === s) $('mapTag').textContent = '衛星影像讀取失敗，請手動放置'; });
 }
+function defaultHour(hs, g) { const now = Date.now(); let i = hs.findIndex(h => now >= h.t && now < h.t + 3600e3); if (i < 0) i = g ? g.s : 0; return i; }
+let tacState = null;
+let pMap, pLayers, pEdit = null, pSpot = null;
 function tacticsHTML(s, c, hs, g) {
   const pl = plan(s); if (!pl.zones.length) return `<div class="panel soft">${pl.pending ? '正在讀衛星影像找攻略區…' : '還沒有攻略區，按上方「調整站位與攻略區」手動放置。'}</div>`;
-  const T = tactics(s, c, hs, g), ZC = { A: 'zA', B: 'zB', C: 'zC' };
-  return `${T.main ? `<div class="nowCard"><div class="nowTag">${T.moving ? '潮水正在動' : '潮水較緩'}・現在主攻</div><div class="nowMain"><span class="zk ${ZC[T.main.z.k]}">${T.main.z.k}</span><div><b>${T.main.T.ic} ${esc(T.main.z.t)}</b><span>${T.main.D[0]}・${esc(T.main.egi)}・${T.main.D[2]}</span></div></div><div class="nowColor">🎨 ${esc(T.color)}</div></div>` : ''}
-  <div class="secH"><h2>攻略區</h2><span class="soft" style="font-size:12px">水深為衛星水色推估</span></div>
-  ${T.zs.map(x => `<details class="zCard ${x === T.main ? 'main' : ''}" ${x === T.main ? 'open' : ''}><summary><span class="zk ${ZC[x.z.k]}">${x.z.k}</span><div class="zH"><b>${x.T.ic} ${esc(x.z.t)}${x.hits ? `<em class="hitTag">你中過 ${x.hits} 隻</em>` : ''}</b><span>${x.z.dist ? '約 ' + x.z.dist + ' m・' : ''}${x.z.brg != null ? dirName(x.z.brg) + '方・' : ''}${x.D[0]}</span></div><i>›</i></summary>
-    <div class="zBody"><p>${x.T.why}</p><div class="zGrid"><div><small>木蝦</small><b>${esc(x.egi)}</b></div><div><small>沉底</small><b>${x.D[2]}</b></div><div><small>最佳時間</small><b>${x.win}</b></div></div><p class="zAct">🎣 ${x.T.act}</p></div></details>`).join('')}
-  ${T.flow.length ? `<h2>今晚攻略流程</h2><div class="flow">${T.flow.map(f => `<div class="fl"><b>${hm(new Date(f[0]))}</b><div><span>${f[1]}</span><small>${esc(f[2])}</small></div></div>`).join('')}</div>` : ''}
-  ${T.notes.length ? `<h2>現場要點</h2><div class="panel tips">${T.notes.map(n => `<p>💡 ${esc(n)}</p>`).join('')}</div>` : ''}
-  ${T.mine.length ? `<div class="panel"><div class="pHead">你在這裡的戰績</div><b style="font-size:22px">${T.mine.length} 隻</b>・最大 ${Math.max(...T.mine.map(x => x.weight || 0))} g</div>` : ''}
-  <div class="legend"><span><i class="lg st"></i>站位</span><span><i class="lg za"></i>攻略區</span><span><i class="lg dg"></i>危險</span></div>`;
+  if (!hs.length) return `<div class="panel soft">預報載入後，這裡會顯示逐時攻略。</div>`;
+  const hi = defaultHour(hs, g); tacState = { s, hs, g, hi };
+  return `<div class="tl"><div class="tlH">⏱ 拖動時間看戰況變化</div><div class="tlRow" id="tlRow">${hs.map((h, i) => `<button class="tlB ${i === hi ? 'on' : ''} ${g && i >= g.s && i <= g.e ? 'g' : ''}" data-th="${i}"><span>${pad(new Date(h.t).getHours())}</span><i class="${grade(h.v)}" style="height:${Math.max(8, h.v * .36)}px"></i><b>${h.v}</b></button>`).join('')}</div></div>
+  <div id="tacBox">${tacBox(s, hs, g, hi)}</div>`;
+}
+function tacBox(s, hs, g, hi) {
+  const T = tactics(s, null, hs, g, hi); if (!T) return ''; const ZC = { A: 'zA', B: 'zB', C: 'zC' }, m = T.main, x = T.x;
+  const stars = n => '★'.repeat(n) + `<i class="sOff">${'★'.repeat(5 - n)}</i>`, diff = Math.max(1, Math.min(5, 6 - Math.round(T.h.v / 20)));
+  return `<div class="quest"><div class="qTop"><span class="qLbl">QUEST ${hm(new Date(T.h.t))}</span><span class="qDiff">難度 ${stars(diff)}</span></div>
+    <div class="qMain">${m ? `<span class="zk big ${ZC[m.z.k]}">${m.z.k}</span><div><small>此刻主攻</small><b>${m.T.ic} ${esc(m.z.t)}</b><span>${m.D[0]}・約 ${m.z.dist || '?'} m・${m.z.brg != null ? dirName(m.z.brg) + '方' : ''}</span></div><div class="qFit"><b>${m.fit}</b><small>適性</small></div>` : ''}</div>
+    ${m ? `<ul class="qWhy">${m.why.slice(0, 3).map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+    <div class="rig"><div><small>🦑 木蝦</small><b>${esc(m.rig.egi)}</b></div><div><small>⬇️ 沉底</small><b>${m.rig.sink}</b></div><div><small>🎨 顏色</small><b>${esc(T.color.c)}</b></div><div><small>🎵 節奏</small><b>${esc(m.rig.rhythm)}</b></div></div>
+    <p class="qNote">${esc(T.color.why)}${m.rig.wt ? '・' + m.rig.wt : ''}</p>` : ''}
+    ${T.next ? `<div class="qNext">⏭ ${hm(new Date(T.next.t))} ${esc(T.next.ph)}，改打 <b>${T.next.q.z.k} 區 ${esc(T.next.q.z.t)}</b></div>` : ''}
+  </div>
+  ${T.alerts.length ? `<div class="alerts">${T.alerts.map(a => `<p>⚠️ ${esc(a)}</p>`).join('')}</div>` : ''}
+  <div class="situ">${T.situ.map(([i, n, v, d]) => `<div class="si"><span>${i}</span><div><small>${n}</small><b>${esc(v)}</b>${d ? `<em>${esc(d)}</em>` : ''}</div></div>`).join('')}</div>
+  <div class="secH"><h2>攻略區適性</h2><span class="soft" style="font-size:12px">隨時間變動・水深為衛星推估</span></div>
+  ${T.zs.slice().sort((a, b) => b.fit - a.fit).map(q => `<details class="zCard ${q === m ? 'main' : ''}"><summary><span class="zk ${ZC[q.z.k]}">${q.z.k}</span><div class="zH"><b>${q.T.ic} ${esc(q.z.t)}${q.hits ? `<em class="hitTag">中過 ${q.hits}</em>` : ''}</b><div class="fitBar"><i class="${grade(q.fit)}" style="width:${q.fit}%"></i></div></div><span class="fitN">${q.fit}</span></summary>
+    <div class="zBody"><p>${q.T.why}</p>${q.why.length ? `<p class="soft">此刻：${q.why.map(esc).join('、')}</p>` : ''}<div class="zGrid"><div><small>木蝦</small><b>${esc(q.rig.egi)}</b></div><div><small>沉底</small><b>${q.rig.sink}</b></div><div><small>節奏</small><b>${esc(q.rig.rhythm.split('（')[0])}</b></div></div><p class="zAct">🎣 ${q.T.act}</p></div></details>`).join('')}
+  ${T.mine.length ? `<div class="panel"><div class="pHead">你在這裡的戰績</div><b style="font-size:22px">${T.mine.length} 隻</b>・最大 ${Math.max(...T.mine.map(q => q.weight || 0))} g</div>` : ''}
+  <h2>季節攻略</h2><div class="panel tips"><p>💡 ${(() => { const mo = +S.opts.date.slice(5, 7); return mo >= 3 && mo <= 6 ? '春季產卵期：大隻靠岸、偏好淺場與藻場，3.5 號為主，抱了先等 2 秒再揚竿' : mo >= 9 && mo <= 11 ? '秋季新子季：數量多但小隻，2.5–3.0 號、快抽，練手感最佳時期' : mo >= 7 ? '夏季：清晨與入夜最好，白天退深；颱風前後浪大別冒險' : '冬季低溫期：軟絲退到深處，以深水區與港內燈下為主，3.5 號深場型慢攻'; })()}</p></div>
+  <div class="legend"><span><i class="lg st"></i>站位</span><span><i class="lg za"></i>攻略區（亮圈＝此刻主攻）</span><span><i class="lg dg"></i>危險</span></div>`;
+}
+let pMainK = null, pCond = null;
+function setHour(i) {
+  if (!tacState) return; tacState.hi = i; const { s, hs, g } = tacState;
+  document.querySelectorAll('.tlB').forEach(b => b.classList.toggle('on', +b.dataset.th === i));
+  $('tacBox').innerHTML = tacBox(s, hs, g, i);
+  const T = tactics(s, null, hs, g, i); pMainK = T && T.main ? T.main.z.k : null; pCond = T ? T.x : null;
+  if (pLayers) renderPlan(s, pCond ? { wdir: pCond.wdir, wd: pCond.wd } : null);
+  const hud = document.querySelector('.hud'); if (hud && pCond) hud.innerHTML = `<div>${arrow((pCond.wd ?? 0) + 180, 26, '#2f6f9c')}<span>${dirName(pCond.wd)}風<br><b>${pCond.ws.toFixed(pCond.ws < 3 ? 1 : 0)} m/s</b></span></div><div>${arrow((pCond.wdir ?? 0) + 180, 26, '#13c28e')}<span>${dirName(pCond.wdir)}浪<br><b>${pCond.effHs.toFixed(1)} m</b></span></div><div><span>🌊<br><b>${esc(pCond.ph)}</b></span></div>`;
 }
 function drawPlanMap(s, c) {
   if (pMap) { pMap.remove(); pMap = null; }
@@ -350,7 +445,7 @@ function renderPlan(s, c) {
   if (pl.zones.length) { const fan = [[pl.stand.lat, pl.stand.lon]], bs = pl.zones.map(z => brg(pl.stand, z)), c0 = bs[0], spread = Math.max(30, ...bs.map(b => Math.abs(((b - c0) % 360 + 540) % 360 - 180))) + 12; for (let d = -spread; d <= spread; d += spread / 6) fan.push(mOff(pl.stand.lat, pl.stand.lon, c0 + d, 95)); L.polygon(fan, { color: '#fffdf9', weight: 1, fillColor: '#fffdf9', fillOpacity: .16, dashArray: '4 4' }).addTo(pLayers); }
   const col = { A: '#ff4f7b', B: '#2f9bff', C: '#9b6bff' };
   pl.zones.forEach(z => {
-    L.circle([z.lat, z.lon], { radius: 18, color: col[z.k], weight: 3, fillColor: col[z.k], fillOpacity: .45 }).addTo(pLayers);
+    L.circle([z.lat, z.lon], { radius: z.k === pMainK ? 24 : 16, color: z.k === pMainK ? '#ffd75e' : col[z.k], weight: z.k === pMainK ? 5 : 2, fillColor: col[z.k], fillOpacity: z.k === pMainK ? .55 : .3, className: z.k === pMainK ? 'mainZone' : '' }).addTo(pLayers);
     L.marker([z.lat, z.lon], { icon: L.divIcon({ className: '', html: `<div class="zLab" style="background:${col[z.k]}">${z.k}<small>${esc(z.t || '')}</small></div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(pLayers);
     L.polyline([[pl.stand.lat, pl.stand.lon], [z.lat, z.lon]], { color: '#fffdf9', weight: 2, opacity: .8, dashArray: '2 6' }).addTo(pLayers);
   });
@@ -377,7 +472,7 @@ const active = () => S.sessions.find(s => !s.end);
 /* ---------- 遊戲化：稀有度、經驗值、等級、成就 ---------- */
 const RAR = [['N', 0, 20, '小隻也算數', 'sky'], ['R', 300, 40, '不錯的尺寸', 'mint'], ['SR', 700, 80, '大物！', 'lav'], ['SSR', 1200, 150, '傳說級巨無霸', 'lemon']];
 const rarity = c => { let r = RAR[0]; for (const x of RAR) if ((c.weight || 0) >= x[1]) r = x; return r; };
-const catchXP = c => Math.round(rarity(c)[2] * (c.species === '軟絲' ? 1 : .6));
+const catchXP = c => Math.round(rarity(c)[2] * (c.species === '軟絲' ? 1 : .6) * (1 + Math.min(4, (c.combo || 1) - 1) * .25));
 const TITLES = ['見習釣手', '木蝦學徒', '夜釣常客', '堤防職人', '礁岸行者', '軟絲獵人', '潮汐解讀者', '木蝦達人', '東北角傳說', '軟絲之王'];
 const LV = [0, 60, 160, 320, 540, 840, 1240, 1760, 2420, 3240, 4300];
 function xpTotal() { const ended = S.sessions.filter(x => x.end); return ended.length * 10 + ended.filter(x => !S.catches.some(c => c.sessionId === x.id)).length * 5 + S.catches.reduce((a, c) => a + catchXP(c), 0) + earned().length * 30; }
@@ -399,6 +494,8 @@ const ACH = [
   ['dex', '圖鑑收藏', '📖', '釣過的魚種', () => new Set(S.catches.map(c => c.species)).size, [2, 4, 6], '種'],
   ['area', '全區制霸', '👑', '有釣獲的區域', () => new Set(S.catches.map(c => (spotOf(c) || {}).area).filter(Boolean)).size, [2, 3, 4], '區'],
   ['back', '不放棄', '💪', '空軍後下一場就中', () => { const e = S.sessions.filter(x => x.end).sort((a, b) => a.start - b.start); return e.filter((x, i) => i && !S.catches.some(c => c.sessionId === e[i - 1].id) && S.catches.some(c => c.sessionId === x.id)).length; }, [1, 3, 5], '次'],
+  ['combo', '連擊大師', '⚡', '最高 COMBO（40 分鐘內連中）', () => S.catches.reduce((m, c) => Math.max(m, c.combo || 1), 0), [2, 3, 5], '連'],
+  ['attr', '屬性收集', '🔮', '集到的屬性種類', () => new Set(S.catches.map(c => c.attr && c.attr[1]).filter(Boolean)).size, [2, 3, 5], '種'],
   ['season', '四季釣人', '🍂', '有釣獲的月份', () => new Set(S.catches.map(c => new Date(c.t).getMonth())).size, [2, 4, 8], '個月']
 ];
 const MEDAL = ['', '🥉', '🥈', '🥇'], TIERN = ['', '銅', '銀', '金'];
@@ -413,12 +510,23 @@ function lvCard(compact) {
   return `<div class="lvCard${compact ? ' sm' : ''}"><div class="lvBadge">Lv.${L0.lv}</div><div class="lvInfo"><b>${L0.title}</b><div class="xpBar"><i style="width:${Math.min(100, L0.cur / L0.need * 100)}%"></i></div><span>${L0.cur} / ${L0.need} XP・總經驗 ${L0.xp}</span></div></div>`;
 }
 const SQUID = col => `<svg viewBox="0 0 120 150" width="132" height="165" aria-hidden="true"><ellipse cx="60" cy="62" rx="44" ry="54" fill="${col}" opacity=".55"/><path d="M60 8c22 0 34 26 34 54s-12 46-34 46-34-18-34-46S38 8 60 8z" fill="#fffdf9"/><path d="M60 8c22 0 34 26 34 54s-12 46-34 46-34-18-34-46S38 8 60 8z" fill="${col}" opacity=".9"/><circle cx="48" cy="80" r="6" fill="#3b3432"/><circle cx="72" cy="80" r="6" fill="#3b3432"/><circle cx="50" cy="78" r="2" fill="#fff"/><circle cx="74" cy="78" r="2" fill="#fff"/><path d="M53 92q7 6 14 0" stroke="#3b3432" stroke-width="3" fill="none" stroke-linecap="round"/>${[36, 46, 56, 66, 76, 86].map((x, i) => `<path d="M${x} 104q${i % 2 ? 6 : -6} 18 0 34" stroke="${col}" stroke-width="7" fill="none" stroke-linecap="round"/>`).join('')}</svg>`;
+const STARS = { N: 2, R: 3, SR: 4, SSR: 5 };
+function attrOf(spot, t, tide) {
+  const h = new Date(t).getHours(), m = spot ? moonInfo(spot, t) : { illum: 0, up: false }, sn = spot ? SunCalc.getTimes(new Date(t), spot.lat, spot.lon) : null;
+  const near = d => d && Math.abs(t - d.getTime()) < 75 * 60e3;
+  if (sn && (near(sn.sunset) || near(sn.sunrise))) return ['🌅', '晨暮屬性', '換光時段，獵食最積極'];
+  if (/漲/.test(tide || '')) return ['🌊', '潮屬性', '漲潮推水進場'];
+  if (m.up && m.illum > .6) return ['🌕', '月屬性', '亮月下的獵手'];
+  if (h >= 19 || h < 5) return ['🌑', '闇屬性', '暗夜伏擊'];
+  return ['☀️', '日屬性', '白天也能中'];
+}
+function comboOf(c) { const cs = [...S.catches.filter(x => x.id !== c.id), c].filter(x => x.sessionId === c.sessionId && x.t <= c.t).sort((a, b) => b.t - a.t); let n = 1; for (let i = 1; i < cs.length; i++) { if (cs[i - 1].t - cs[i].t <= 40 * 60e3) n++; else break; } return n; }
 function reveal(c, beforeXP, beforeBadges) {
   const r = rarity(c), L1 = level(beforeXP), L2 = level(xpTotal()), gain = L2.xp - beforeXP;
   const nb = earned().filter(k => !beforeBadges.includes(k)).map(k => { const [id, t] = k.split(':'), a = ACH.find(x => x[0] === id); return [a, +t]; });
   const el = document.createElement('div'); el.className = 'reveal r' + r[0];
   el.innerHTML = `<div class="rays"></div>${Array.from({ length: 26 }, (_, i) => `<i class="conf" style="left:${(i * 37) % 100}%;animation-delay:${(i % 7) * .08}s;background:var(--${MAC[i % 6]}D)"></i>`).join('')}
-  <div class="rvIn"><div class="rvRar">${r[0]}</div>${SQUID(`var(--${r[4]}D)`)}<div class="rvT">${esc(c.species)}${c.weight ? `・${c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g'}` : ''}</div><div class="rvS">${r[3]}</div>
+  <div class="rvIn">${(c.combo || 1) > 1 ? `<div class="rvCombo">⚡ ${c.combo} COMBO!</div>` : ''}<div class="rvRar">${r[0]}</div><div class="rvStars">${Array.from({ length: STARS[r[0]] }, (_, i) => `<span style="animation-delay:${.25 + i * .12}s">★</span>`).join('')}</div>${SQUID(`var(--${r[4]}D)`)}<div class="rvT">${esc(c.species)}${c.weight ? `・${c.weight >= 1000 ? (c.weight / 1000).toFixed(2) + ' kg' : c.weight + ' g'}` : ''}</div><div class="rvS">${r[3]}</div>${c.attr ? `<div class="rvAttr">${c.attr[0]} ${esc(c.attr[1])}・${esc(c.attr[2])}</div>` : ''}
   <div class="rvXP">+${gain} XP</div>${L2.lv > L1.lv ? `<div class="rvLv">升級！Lv.${L2.lv} ${L2.title}</div>` : ''}
   ${nb.map(([a, t]) => `<div class="rvBadge t${t}">${MEDAL[t]} ${a[2]} 成就「${a[1]}」${TIERN[t]}階達成！</div>`).join('')}
   <div class="rvTap">點一下繼續</div></div>`;
@@ -458,7 +566,7 @@ function rLog() {
   <button class="hit" id="hitBtn"><span>中了！<small>點一下開獎</small></span></button>
   <div class="quests">${quests(a).map(([n, d]) => `<span class="${d ? 'done' : ''}">${d ? '✓' : '○'} ${n}</span>`).join('')}</div>
   <div class="secH"><h2>快解鎖的成就</h2></div>${achGrid(nearAch(3))}
-  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-catch="${c.id}"><span class="num rar${rarity(c)[0]}">${rarity(c)[0]}</span><div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''}</b><span>${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
+  ${cs.length ? `<div class="card">${cs.map((c, i) => { const sp = SPECIES.find(x => x[0] === c.species); return `<div class="catchRow" data-catch="${c.id}"><span class="num rar${rarity(c)[0]}">${rarity(c)[0]}</span><div style="flex:1"><b>${esc(c.species)}${c.wLabel ? '・' + esc(c.wLabel) : c.weight ? '・' + c.weight + ' g' : ''} <small style="color:#ffb000">${'★'.repeat(STARS[rarity(c)[0]])}</small></b><span>${c.attr ? c.attr[0] + ' ' : ''}${c.combo > 1 ? '⚡' + c.combo + '連 ' : ''}${hm(new Date(c.t))}・${esc(egiName(c.egiId))} ${esc(c.color || '')}</span></div><span style="color:var(--mute)">›</span></div>`; }).join('')}</div>` : ''}
   <button class="btn light" id="waterBtn">水色：${esc(a.clarity || '點選')}</button>`;
   const upd = () => { const m = Math.floor((Date.now() - a.start) / 60000); const el = $('clock'); if (el) el.textContent = `${Math.floor(m / 60)}:${pad(m % 60)}`; };
   upd(); tick = setInterval(upd, 15000);
@@ -502,6 +610,7 @@ async function saveCatch() {
   const exact = +$('wExact').value || null, wi = F.w != null ? WEIGHTS[+F.w] : null;
   const color = $('colorNew').value.trim() || F.color;
   const c = { id: uid(), sessionId: a.id, t: now, species: F.species, weight: exact || (wi ? wi[1] : null), wLabel: exact ? '' : (wi ? wi[0] : ''), egiId: F.egiId, color, tech: F.tech, layer: F.layer, tide: spot ? snapshot(spot, now).tide : '', zone: F.zone || '', gold: spot ? goldAt(spot, now) : null };
+  c.attr = attrOf(spot, now, c.tide); c.combo = comboOf(c);
   const bx = xpTotal(), bb = earned();
   await DB.put('catches', c); S.catches.push(c); closeSheet(); rLog(); reveal(c, bx, bb);
   setTimeout(() => toast(`已記錄 ${c.species}`, '復原', async () => { await DB.del('catches', c.id); S.catches = S.catches.filter(x => x.id !== c.id); rLog(); toast('已刪除'); }), 300);
@@ -599,6 +708,7 @@ document.body.addEventListener('click', async e => {
   if (t.id === 'refresh') return refresh(true);
   if (d.day != null) { S.opts.date = addDays(ymd(new Date()), +d.day); saveOpts(); rToday(); return refresh(false); }
   if (d.time) { const tt = TIMES.find(x => x[0] === d.time); S.opts.start = tt[1]; S.opts.hours = tt[2]; saveOpts(); rToday(); return refresh(false); }
+  if (d.th != null) return setHour(+d.th);
   if (d.page) return openPage(d.page);
   if (d.secret) { const s = S.spots.find(x => x.id === d.secret); s.secret = !s.secret; await DB.put('spots', s); toast(s.secret ? '🥬 已標為私藏菜園' : '已取消菜園標記'); return openPage(s.id); }
   if (d.area) { S.opts.area = d.area; saveOpts(); const y = scrollY; rToday(); scrollTo(0, y); return; }
