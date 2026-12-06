@@ -120,7 +120,7 @@ function rToday() {
   const mt = SunCalc.getMoonTimes(new Date(st), b.s.lat, b.s.lon), mt2 = SunCalc.getMoonTimes(new Date(st + 864e5), b.s.lat, b.s.lon);
   const nowTide = tideAt(tide.ex, Math.max(Date.now(), st));
   $('todayBody').innerHTML = `${statusBar()}${eventBanner()}
-  ${S.opts.cwaKey ? '' : `<button class="unlock" data-open="key"><span>🔓</span><div><b>解鎖精準潮汐</b><small>填入氣象署免費金鑰，潮汐從推估變成官方預報，攻略更準</small></div><i>›</i></button>`}
+  ${S.opts.cwaKey || S.opts.noKey ? '' : `<button class="unlock" data-open="key"><span>🔓</span><div><b>解鎖精準潮汐</b><small>填入氣象署免費金鑰，潮汐從推估變成官方預報，攻略更準</small></div><i>›</i></button>`}
   <button class="best" data-page="${b.s.id}"><div class="bThumb" style="${thumb(b.s)}"><span class="pinDot">${ic('pin', 22)}</span></div>
     <div class="bInfo"><div class="tag ${grade(b.r.total)}">最佳去處</div><div class="bName">${esc(b.s.name)}</div><div class="bWhy">${esc(reason(b))}</div><div class="bGo">查看釣場地圖與攻略區 ›</div></div></button>
   ${stageCard(b, g, hs)}
@@ -688,9 +688,9 @@ function egisSheet() {
   <button class="btn light" id="addEgi">新增木蝦</button><button class="btn ghost" data-close>完成</button>`);
 }
 function keySheet() {
-  openSheet(`<div class="sh">氣象署潮汐金鑰</div><p class="soft">填入後，潮汐改用氣象署官方預報。金鑰只存在這支手機。</p>
+  openSheet(`<div class="sh">氣象署潮汐金鑰</div><p class="soft">填入後，潮汐改用氣象署官方預報。金鑰只存在這支手機。</p><p class="soft">不填也能用：App 已用海洋模式的海平面預報算漲退潮，時間誤差約半小時內。</p>
   <input class="inp" id="cwaKey" type="password" autocomplete="off" placeholder="CWA-XXXXXXXX" value="${esc(S.opts.cwaKey || '')}">
-  <button class="btn" id="saveKey">儲存並更新</button><a class="btn light" href="https://opendata.cwa.gov.tw/">申請金鑰（免費）</a><button class="btn ghost" data-close>關閉</button>`);
+  <button class="btn" id="saveKey">儲存並更新</button><a class="btn light" href="https://opendata.cwa.gov.tw/">申請金鑰（免費）</a>${S.opts.cwaKey ? '' : '<button class="btn light" id="noKey">先不用，隱藏提示卡</button>'}<button class="btn ghost" data-close>關閉</button>`);
 }
 async function backupSheet() {
   const last = await DB.get('lastBackup');
@@ -765,6 +765,7 @@ document.body.addEventListener('click', async e => {
   if (d.del) { if (t.textContent !== '確定刪除？再按一次') { t.textContent = '確定刪除？再按一次'; return; } await DB.del(d.del, d.id); S[d.del] = S[d.del].filter(x => x.id !== d.id); return d.del === 'spots' ? spotsSheet() : egisSheet(); }
   if (t.id === 'addSpot') { const s = { id: uid(), name: '新釣場', area: '自訂', lat: 25.15, lon: 121.75, facing: 0, type: '漁港', maxHs: 1.0, maxGust: 12, access: 3, cwa: '', note: '', enabled: true }; await DB.put('spots', s); S.spots.push(s); return editSheet('spots', s.id); }
   if (t.id === 'addEgi') { const x = { id: uid(), name: '新木蝦', size: '3.5', weight: 20, sink: 3, type: '標準型', colors: '', verified: false }; await DB.put('egis', x); S.egis.push(x); return editSheet('egis', x.id); }
+  if (t.id === 'noKey') { S.opts.noKey = true; await saveOpts(); closeSheet(); rToday(); toast('好的，繼續用模式推估潮汐'); return; }
   if (t.id === 'saveKey') { S.opts.cwaKey = $('cwaKey').value.trim(); await saveOpts(); closeSheet(); toast('已儲存'); return refresh(true); }
   if (t.id === 'expJson') return exportData('json');
   if (t.id === 'expCsv') return exportData('csv');
